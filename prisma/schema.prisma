@@ -1,0 +1,78 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  email     String   @unique
+  balance   BigInt   @default(0)
+  reserved  BigInt   @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sentTransactions     Transaction[] @relation("origin")
+  receivedTransactions Transaction[] @relation("destination")
+  ledgerEntries        LedgerEntry[]
+
+  @@map("users")
+}
+
+enum TransactionStatus {
+  PENDIENTE
+  CONFIRMADA
+  RECHAZADA
+
+  @@map("transaction_status")
+}
+
+model Transaction {
+  id            String            @id @default(uuid()) @db.Uuid
+  originId      String            @db.Uuid
+  destinationId String            @db.Uuid
+  amount        BigInt
+  status        TransactionStatus @default(PENDIENTE)
+  createdAt     DateTime          @default(now())
+  resolvedAt    DateTime?
+
+  origin      User          @relation("origin", fields: [originId], references: [id])
+  destination User          @relation("destination", fields: [destinationId], references: [id])
+  ledger      LedgerEntry[]
+
+  @@index([originId, createdAt])
+  @@index([destinationId, createdAt])
+  @@index([status])
+  @@map("transactions")
+}
+
+enum LedgerEntryType {
+  RESERVA
+  LIBERACION
+  DEBITO
+  CREDITO
+
+  @@map("ledger_entry_type")
+}
+
+model LedgerEntry {
+  id            String          @id @default(uuid()) @db.Uuid
+  transactionId String          @db.Uuid
+  userId        String          @db.Uuid
+  type          LedgerEntryType
+  amount        BigInt
+  balanceAfter  BigInt
+  reservedAfter BigInt
+  createdAt     DateTime        @default(now())
+
+  transaction Transaction @relation(fields: [transactionId], references: [id])
+  user        User        @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt])
+  @@index([transactionId])
+  @@map("ledger_entries")
+}
