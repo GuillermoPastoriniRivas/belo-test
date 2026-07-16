@@ -1,23 +1,23 @@
-import { crearApp } from './app.js';
-import { construirDependencias, liberarDependencias } from './composition-root.js';
+import { createApp } from './app.js';
+import { buildDependencies, releaseDependencies } from './composition-root.js';
 import { env } from './env.js';
 
-const app = crearApp(construirDependencias());
+const app = createApp(buildDependencies());
 
-const servidor = app.listen(env.PORT, () => {
-  console.log(`API escuchando en http://localhost:${env.PORT}`);
-  console.log(`Documentación Swagger en http://localhost:${env.PORT}/docs`);
+const server = app.listen(env.PORT, () => {
+  console.log(`API listening on http://localhost:${env.PORT}`);
+  console.log(`Swagger docs at http://localhost:${env.PORT}/docs`);
 });
 
-async function apagarOrdenadamente(senal: string): Promise<void> {
-  console.log(`\n${senal} recibido, cerrando...`);
+async function shutDownGracefully(signal: string): Promise<void> {
+  console.log(`\n${signal} received, shutting down...`);
 
-  servidor.close(() => {
-    void liberarDependencias().then(() => process.exit(0));
+  server.close(() => {
+    void releaseDependencies().then(() => process.exit(0));
   });
 
   setTimeout(() => process.exit(1), 10_000).unref();
 }
 
-process.on('SIGINT', () => void apagarOrdenadamente('SIGINT'));
-process.on('SIGTERM', () => void apagarOrdenadamente('SIGTERM'));
+process.on('SIGINT', () => void shutDownGracefully('SIGINT'));
+process.on('SIGTERM', () => void shutDownGracefully('SIGTERM'));

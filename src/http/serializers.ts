@@ -1,51 +1,51 @@
-import { saldoDisponible } from '../domain/account.js';
+import { availableBalance } from '../domain/account.js';
 import type {
-  AsientoDeLibro,
-  Transaccion,
-  TransaccionConMovimientos,
-  Usuario,
+  LedgerEntry,
+  Transaction,
+  TransactionWithEntries,
+  User,
 } from '../domain/entities.js';
-import { centavosAPesos } from '../domain/money.js';
+import { centsToPesos } from '../domain/money.js';
 
-export function serializarUsuario(usuario: Usuario) {
+export function serializeUser(user: User) {
   return {
-    id: usuario.id,
-    nombre: usuario.nombre,
-    email: usuario.email,
-    saldo: centavosAPesos(usuario.balance),
-    saldoReservado: centavosAPesos(usuario.reserved),
-    saldoDisponible: centavosAPesos(saldoDisponible(usuario)),
-    creadoEn: usuario.creadoEn.toISOString(),
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    balance: centsToPesos(user.balance),
+    reservedBalance: centsToPesos(user.reserved),
+    availableBalance: centsToPesos(availableBalance(user)),
+    createdAt: user.createdAt.toISOString(),
   };
 }
 
-export function serializarTransaccion(transaccion: Transaccion) {
+export function serializeTransaction(transaction: Transaction) {
   return {
-    id: transaccion.id,
-    origen: transaccion.origenId,
-    destino: transaccion.destinoId,
-    monto: centavosAPesos(transaccion.monto),
-    estado: transaccion.estado.toLowerCase(),
-    fecha: transaccion.fecha.toISOString(),
-    resueltaEn: transaccion.resueltaEn?.toISOString() ?? null,
+    id: transaction.id,
+    origin: transaction.originId,
+    destination: transaction.destinationId,
+    amount: centsToPesos(transaction.amount),
+    status: transaction.status.toLowerCase(),
+    createdAt: transaction.createdAt.toISOString(),
+    resolvedAt: transaction.resolvedAt?.toISOString() ?? null,
   };
 }
 
-export function serializarAsiento(asiento: AsientoDeLibro) {
+export function serializeLedgerEntry(entry: LedgerEntry) {
   return {
-    id: asiento.id,
-    usuario: asiento.usuarioId,
-    tipo: asiento.tipo.toLowerCase(),
-    monto: centavosAPesos(asiento.monto),
-    saldoResultante: centavosAPesos(asiento.saldoResultante),
-    saldoReservadoResultante: centavosAPesos(asiento.saldoReservadoResultante),
-    fecha: asiento.fecha.toISOString(),
+    id: entry.id,
+    user: entry.userId,
+    type: entry.type.toLowerCase(),
+    amount: centsToPesos(entry.amount),
+    balanceAfter: centsToPesos(entry.balanceAfter),
+    reservedAfter: centsToPesos(entry.reservedAfter),
+    createdAt: entry.createdAt.toISOString(),
   };
 }
 
-export function serializarTransaccionConMovimientos(transaccion: TransaccionConMovimientos) {
+export function serializeTransactionWithEntries(transaction: TransactionWithEntries) {
   return {
-    ...serializarTransaccion(transaccion),
-    movimientos: transaccion.movimientos.map(serializarAsiento),
+    ...serializeTransaction(transaction),
+    entries: transaction.entries.map(serializeLedgerEntry),
   };
 }

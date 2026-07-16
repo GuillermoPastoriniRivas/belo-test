@@ -1,27 +1,27 @@
 import express, { type Express } from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { openapiDocument } from './docs/openapi.js';
-import { manejadorDeErrores, rutaNoEncontrada } from './http/error-handler.js';
-import { crearRouterDeTransacciones } from './routes/transactions.routes.js';
-import { crearRouterDeUsuarios } from './routes/users.routes.js';
-import type { ServicioDeTransacciones } from './services/transaction.service.js';
-import type { ServicioDeUsuarios } from './services/user.service.js';
+import { errorHandler, routeNotFound } from './http/error-handler.js';
+import { createTransactionsRouter } from './routes/transactions.routes.js';
+import { createUsersRouter } from './routes/users.routes.js';
+import type { TransactionService } from './services/transaction.service.js';
+import type { UserService } from './services/user.service.js';
 
-export interface Dependencias {
-  servicioDeUsuarios: ServicioDeUsuarios;
-  servicioDeTransacciones: ServicioDeTransacciones;
-  comprobarSalud: () => Promise<void>;
+export interface Dependencies {
+  userService: UserService;
+  transactionService: TransactionService;
+  checkHealth: () => Promise<void>;
 }
 
-export function crearApp(dependencias: Dependencias): Express {
+export function createApp(dependencies: Dependencies): Express {
   const app = express();
 
   app.use(express.json());
 
   app.get('/health', async (_req, res) => {
-    await dependencias.comprobarSalud();
+    await dependencies.checkHealth();
 
-    res.json({ estado: 'ok', baseDeDatos: 'ok' });
+    res.json({ status: 'ok', database: 'ok' });
   });
 
   app.get('/openapi.json', (_req, res) => {
@@ -30,11 +30,11 @@ export function crearApp(dependencias: Dependencias): Express {
 
   app.use('/docs', swaggerUi.serve, swaggerUi.setup(openapiDocument));
 
-  app.use('/users', crearRouterDeUsuarios(dependencias.servicioDeUsuarios));
-  app.use('/transactions', crearRouterDeTransacciones(dependencias.servicioDeTransacciones));
+  app.use('/users', createUsersRouter(dependencies.userService));
+  app.use('/transactions', createTransactionsRouter(dependencies.transactionService));
 
-  app.use(rutaNoEncontrada);
-  app.use(manejadorDeErrores);
+  app.use(routeNotFound);
+  app.use(errorHandler);
 
   return app;
 }

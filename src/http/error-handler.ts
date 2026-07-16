@@ -1,27 +1,27 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { ZodError } from 'zod';
-import { ErrorDeDominio } from '../domain/errors.js';
-import { ImporteInvalido } from '../domain/money.js';
+import { DomainError } from '../domain/errors.js';
+import { InvalidMoneyAmount } from '../domain/money.js';
 import { env } from '../env.js';
 
-export const rutaNoEncontrada: RequestHandler = (req, res) => {
+export const routeNotFound: RequestHandler = (req, res) => {
   res.status(404).json({
     error: {
-      codigo: 'RUTA_NO_ENCONTRADA',
-      mensaje: `No existe la ruta ${req.method} ${req.path}.`,
+      code: 'ROUTE_NOT_FOUND',
+      message: `Route ${req.method} ${req.path} does not exist.`,
     },
   });
 };
 
-export const manejadorDeErrores: ErrorRequestHandler = (error, _req, res, _next) => {
+export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
   if (error instanceof ZodError) {
     res.status(400).json({
       error: {
-        codigo: 'VALIDACION',
-        mensaje: 'La petición tiene campos inválidos.',
-        campos: error.issues.map((issue) => ({
-          campo: issue.path.join('.') || '(raíz)',
-          mensaje: issue.message,
+        code: 'VALIDATION',
+        message: 'The request has invalid fields.',
+        fields: error.issues.map((issue) => ({
+          field: issue.path.join('.') || '(root)',
+          message: issue.message,
         })),
       },
     });
@@ -29,32 +29,32 @@ export const manejadorDeErrores: ErrorRequestHandler = (error, _req, res, _next)
     return;
   }
 
-  if (error instanceof ErrorDeDominio) {
+  if (error instanceof DomainError) {
     res.status(error.status).json({
       error: {
-        codigo: error.codigo,
-        mensaje: error.message,
-        ...(Object.keys(error.detalle).length > 0 ? { detalle: error.detalle } : {}),
+        code: error.code,
+        message: error.message,
+        ...(Object.keys(error.details).length > 0 ? { details: error.details } : {}),
       },
     });
 
     return;
   }
 
-  if (error instanceof ImporteInvalido) {
-    res.status(400).json({ error: { codigo: 'VALIDACION', mensaje: error.message } });
+  if (error instanceof InvalidMoneyAmount) {
+    res.status(400).json({ error: { code: 'VALIDATION', message: error.message } });
 
     return;
   }
 
-  console.error('Error no manejado:', error);
+  console.error('Unhandled error:', error);
 
   res.status(500).json({
     error: {
-      codigo: 'ERROR_INTERNO',
-      mensaje: 'Ocurrió un error inesperado.',
+      code: 'INTERNAL_ERROR',
+      message: 'An unexpected error occurred.',
       ...(env.NODE_ENV === 'development' && error instanceof Error
-        ? { detalle: { mensaje: error.message } }
+        ? { details: { message: error.message } }
         : {}),
     },
   });

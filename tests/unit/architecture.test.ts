@@ -2,49 +2,49 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const RAIZ = join(import.meta.dirname, '..', '..', 'src');
+const ROOT = join(import.meta.dirname, '..', '..', 'src');
 
-const CAPAS_AGNOSTICAS_DE_PERSISTENCIA = ['domain', 'ports', 'services', 'routes', 'http'];
+const PERSISTENCE_AGNOSTIC_LAYERS = ['domain', 'ports', 'services', 'routes', 'http'];
 
-const SENIALES_DE_PERSISTENCIA = [/@prisma\//, /generated\/prisma/, /\bPrismaClient\b/, /\bpg\b/];
+const PERSISTENCE_SIGNALS = [/@prisma\//, /generated\/prisma/, /\bPrismaClient\b/, /\bpg\b/];
 
-function archivosTypeScript(directorio: string): string[] {
-  return readdirSync(directorio).flatMap((entrada) => {
-    const ruta = join(directorio, entrada);
+function typeScriptFiles(directory: string): string[] {
+  return readdirSync(directory).flatMap((entry) => {
+    const path = join(directory, entry);
 
-    if (statSync(ruta).isDirectory()) {
-      return archivosTypeScript(ruta);
+    if (statSync(path).isDirectory()) {
+      return typeScriptFiles(path);
     }
 
-    return ruta.endsWith('.ts') ? [ruta] : [];
+    return path.endsWith('.ts') ? [path] : [];
   });
 }
 
-describe('los servicios y el dominio no conocen el motor de persistencia', () => {
-  for (const capa of CAPAS_AGNOSTICAS_DE_PERSISTENCIA) {
-    it(`src/${capa} no menciona Prisma ni pg`, () => {
-      const archivos = archivosTypeScript(join(RAIZ, capa));
+describe('the services and the domain do not know the persistence engine', () => {
+  for (const layer of PERSISTENCE_AGNOSTIC_LAYERS) {
+    it(`src/${layer} does not mention Prisma or pg`, () => {
+      const files = typeScriptFiles(join(ROOT, layer));
 
-      expect(archivos.length).toBeGreaterThan(0);
+      expect(files.length).toBeGreaterThan(0);
 
-      const contaminados = archivos.filter((archivo) => {
-        const contenido = readFileSync(archivo, 'utf8');
+      const contaminated = files.filter((file) => {
+        const content = readFileSync(file, 'utf8');
 
-        return SENIALES_DE_PERSISTENCIA.some((senial) => senial.test(contenido));
+        return PERSISTENCE_SIGNALS.some((signal) => signal.test(content));
       });
 
-      expect(contaminados).toEqual([]);
+      expect(contaminated).toEqual([]);
     });
   }
 
-  it('sólo la infraestructura y el composition root importan el cliente de base de datos', () => {
-    const permitidos = ['infrastructure', 'composition-root.ts'];
+  it('only the infrastructure and the composition root import the database client', () => {
+    const allowed = ['infrastructure', 'composition-root.ts'];
 
-    const contaminados = archivosTypeScript(RAIZ)
-      .filter((archivo) => !archivo.includes(join('src', 'generated')))
-      .filter((archivo) => SENIALES_DE_PERSISTENCIA.some((s) => s.test(readFileSync(archivo, 'utf8'))))
-      .filter((archivo) => !permitidos.some((permitido) => archivo.includes(permitido)));
+    const contaminated = typeScriptFiles(ROOT)
+      .filter((file) => !file.includes(join('src', 'generated')))
+      .filter((file) => PERSISTENCE_SIGNALS.some((s) => s.test(readFileSync(file, 'utf8'))))
+      .filter((file) => !allowed.some((allowedPath) => file.includes(allowedPath)));
 
-    expect(contaminados).toEqual([]);
+    expect(contaminated).toEqual([]);
   });
 });

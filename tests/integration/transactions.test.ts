@@ -2,255 +2,255 @@ import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   app,
-  cerrarConexion,
-  crearTransaccion,
-  crearUsuarioDePrueba,
-  leerUsuario,
-  limpiarBaseDeDatos,
+  cleanDatabase,
+  closeConnection,
+  createTestUser,
+  createTransaction,
+  readUser,
 } from './helpers.js';
 
-const UUID_INEXISTENTE = '11111111-1111-4111-8111-111111111111';
+const NONEXISTENT_UUID = '11111111-1111-4111-8111-111111111111';
 
 let ana = '';
 let bruno = '';
 
 beforeEach(async () => {
-  await limpiarBaseDeDatos();
-  ana = await crearUsuarioDePrueba('Ana', 'ana@test.app', '100000.00');
-  bruno = await crearUsuarioDePrueba('Bruno', 'bruno@test.app', '0.00');
+  await cleanDatabase();
+  ana = await createTestUser('Ana', 'ana@test.app', '100000.00');
+  bruno = await createTestUser('Bruno', 'bruno@test.app', '0.00');
 });
 
-afterAll(cerrarConexion);
+afterAll(closeConnection);
 
 describe('POST /transactions', () => {
-  it('confirma en el acto una transacción de hasta $50.000 y mueve el dinero', async () => {
-    const respuesta = await crearTransaccion(ana, bruno, '50000.00').expect(201);
+  it('confirms a transaction of up to $50,000 on the spot and moves the money', async () => {
+    const response = await createTransaction(ana, bruno, '50000.00').expect(201);
 
-    expect(respuesta.body).toMatchObject({
-      origen: ana,
-      destino: bruno,
-      monto: '50000.00',
-      estado: 'confirmada',
+    expect(response.body).toMatchObject({
+      origin: ana,
+      destination: bruno,
+      amount: '50000.00',
+      status: 'confirmed',
     });
-    expect(respuesta.body.resueltaEn).not.toBeNull();
+    expect(response.body.resolvedAt).not.toBeNull();
 
-    expect(await leerUsuario(ana)).toMatchObject({
-      saldo: '50000.00',
-      saldoReservado: '0.00',
-      saldoDisponible: '50000.00',
+    expect(await readUser(ana)).toMatchObject({
+      balance: '50000.00',
+      reservedBalance: '0.00',
+      availableBalance: '50000.00',
     });
-    expect(await leerUsuario(bruno)).toMatchObject({ saldo: '50000.00' });
+    expect(await readUser(bruno)).toMatchObject({ balance: '50000.00' });
   });
 
-  it('deja pendiente una transacción de más de $50.000 y reserva el saldo del origen', async () => {
-    const respuesta = await crearTransaccion(ana, bruno, '50000.01').expect(201);
+  it('leaves a transaction above $50,000 pending and reserves the origin balance', async () => {
+    const response = await createTransaction(ana, bruno, '50000.01').expect(201);
 
-    expect(respuesta.body).toMatchObject({ estado: 'pendiente', resueltaEn: null });
+    expect(response.body).toMatchObject({ status: 'pending', resolvedAt: null });
 
-    expect(await leerUsuario(ana)).toMatchObject({
-      saldo: '100000.00',
-      saldoReservado: '50000.01',
-      saldoDisponible: '49999.99',
+    expect(await readUser(ana)).toMatchObject({
+      balance: '100000.00',
+      reservedBalance: '50000.01',
+      availableBalance: '49999.99',
     });
-    expect(await leerUsuario(bruno)).toMatchObject({ saldo: '0.00' });
+    expect(await readUser(bruno)).toMatchObject({ balance: '0.00' });
   });
 
-  it('rechaza con 422 si el origen no tiene saldo suficiente', async () => {
-    const respuesta = await crearTransaccion(ana, bruno, '100000.01').expect(422);
+  it('rejects with 422 when the origin does not have enough balance', async () => {
+    const response = await createTransaction(ana, bruno, '100000.01').expect(422);
 
-    expect(respuesta.body.error.codigo).toBe('SALDO_INSUFICIENTE');
-    expect(await leerUsuario(ana)).toMatchObject({ saldo: '100000.00' });
+    expect(response.body.error.code).toBe('INSUFFICIENT_BALANCE');
+    expect(await readUser(ana)).toMatchObject({ balance: '100000.00' });
   });
 
-  it('cuenta el saldo reservado como no disponible', async () => {
-    await crearTransaccion(ana, bruno, '60000.00').expect(201);
+  it('counts the reserved balance as unavailable', async () => {
+    await createTransaction(ana, bruno, '60000.00').expect(201);
 
-    const respuesta = await crearTransaccion(ana, bruno, '50000.00').expect(422);
+    const response = await createTransaction(ana, bruno, '50000.00').expect(422);
 
-    expect(respuesta.body.error.codigo).toBe('SALDO_INSUFICIENTE');
-    expect(respuesta.body.error.detalle).toMatchObject({ disponibleCentavos: '4000000' });
+    expect(response.body.error.code).toBe('INSUFFICIENT_BALANCE');
+    expect(response.body.error.details).toMatchObject({ availableCents: '4000000' });
   });
 
-  it('rechaza con 404 si el origen no existe', async () => {
-    const respuesta = await crearTransaccion(UUID_INEXISTENTE, bruno, '100.00').expect(404);
+  it('rejects with 404 when the origin does not exist', async () => {
+    const response = await createTransaction(NONEXISTENT_UUID, bruno, '100.00').expect(404);
 
-    expect(respuesta.body.error.codigo).toBe('USUARIO_NO_ENCONTRADO');
+    expect(response.body.error.code).toBe('USER_NOT_FOUND');
   });
 
-  it('rechaza con 404 si el destino no existe', async () => {
-    const respuesta = await crearTransaccion(ana, UUID_INEXISTENTE, '100.00').expect(404);
+  it('rejects with 404 when the destination does not exist', async () => {
+    const response = await createTransaction(ana, NONEXISTENT_UUID, '100.00').expect(404);
 
-    expect(respuesta.body.error.codigo).toBe('USUARIO_NO_ENCONTRADO');
+    expect(response.body.error.code).toBe('USER_NOT_FOUND');
   });
 
-  it('rechaza con 422 si el origen es igual al destino', async () => {
-    const respuesta = await crearTransaccion(ana, ana, '100.00').expect(422);
+  it('rejects with 422 when the origin equals the destination', async () => {
+    const response = await createTransaction(ana, ana, '100.00').expect(422);
 
-    expect(respuesta.body.error.codigo).toBe('ORIGEN_IGUAL_A_DESTINO');
+    expect(response.body.error.code).toBe('ORIGIN_EQUALS_DESTINATION');
   });
 
-  it('rechaza con 400 montos no positivos o mal formados', async () => {
-    await crearTransaccion(ana, bruno, '0.00').expect(400);
-    await crearTransaccion(ana, bruno, '-100.00').expect(400);
-    await crearTransaccion(ana, bruno, '1.234').expect(400);
-    await crearTransaccion(ana, bruno, 'mucha plata').expect(400);
+  it('rejects non-positive or malformed amounts with 400', async () => {
+    await createTransaction(ana, bruno, '0.00').expect(400);
+    await createTransaction(ana, bruno, '-100.00').expect(400);
+    await createTransaction(ana, bruno, '1.234').expect(400);
+    await createTransaction(ana, bruno, 'lots of money').expect(400);
   });
 });
 
 describe('PATCH /transactions/:id/approve', () => {
-  it('confirma una pendiente y mueve los fondos liberando la reserva', async () => {
-    const creada = await crearTransaccion(ana, bruno, '60000.00').expect(201);
+  it('confirms a pending transaction and moves the funds releasing the reserve', async () => {
+    const created = await createTransaction(ana, bruno, '60000.00').expect(201);
 
-    const aprobada = await request(app)
-      .patch(`/transactions/${creada.body.id}/approve`)
+    const approved = await request(app)
+      .patch(`/transactions/${created.body.id}/approve`)
       .expect(200);
 
-    expect(aprobada.body).toMatchObject({ estado: 'confirmada' });
-    expect(aprobada.body.resueltaEn).not.toBeNull();
+    expect(approved.body).toMatchObject({ status: 'confirmed' });
+    expect(approved.body.resolvedAt).not.toBeNull();
 
-    expect(await leerUsuario(ana)).toMatchObject({
-      saldo: '40000.00',
-      saldoReservado: '0.00',
-      saldoDisponible: '40000.00',
+    expect(await readUser(ana)).toMatchObject({
+      balance: '40000.00',
+      reservedBalance: '0.00',
+      availableBalance: '40000.00',
     });
-    expect(await leerUsuario(bruno)).toMatchObject({ saldo: '60000.00' });
+    expect(await readUser(bruno)).toMatchObject({ balance: '60000.00' });
   });
 
-  it('devuelve 409 si la transacción ya no está pendiente', async () => {
-    const creada = await crearTransaccion(ana, bruno, '60000.00').expect(201);
+  it('returns 409 when the transaction is no longer pending', async () => {
+    const created = await createTransaction(ana, bruno, '60000.00').expect(201);
 
-    await request(app).patch(`/transactions/${creada.body.id}/approve`).expect(200);
+    await request(app).patch(`/transactions/${created.body.id}/approve`).expect(200);
 
-    const segunda = await request(app)
-      .patch(`/transactions/${creada.body.id}/approve`)
+    const second = await request(app)
+      .patch(`/transactions/${created.body.id}/approve`)
       .expect(409);
 
-    expect(segunda.body.error.codigo).toBe('TRANSACCION_NO_PENDIENTE');
-    expect(await leerUsuario(bruno)).toMatchObject({ saldo: '60000.00' });
+    expect(second.body.error.code).toBe('TRANSACTION_NOT_PENDING');
+    expect(await readUser(bruno)).toMatchObject({ balance: '60000.00' });
   });
 
-  it('devuelve 409 al aprobar una transacción confirmada automáticamente', async () => {
-    const creada = await crearTransaccion(ana, bruno, '1000.00').expect(201);
+  it('returns 409 when approving an automatically confirmed transaction', async () => {
+    const created = await createTransaction(ana, bruno, '1000.00').expect(201);
 
-    await request(app).patch(`/transactions/${creada.body.id}/approve`).expect(409);
+    await request(app).patch(`/transactions/${created.body.id}/approve`).expect(409);
   });
 
-  it('devuelve 404 si la transacción no existe', async () => {
-    await request(app).patch(`/transactions/${UUID_INEXISTENTE}/approve`).expect(404);
+  it('returns 404 when the transaction does not exist', async () => {
+    await request(app).patch(`/transactions/${NONEXISTENT_UUID}/approve`).expect(404);
   });
 });
 
 describe('PATCH /transactions/:id/reject', () => {
-  it('rechaza una pendiente, libera la reserva y no modifica saldos', async () => {
-    const creada = await crearTransaccion(ana, bruno, '60000.00').expect(201);
+  it('rejects a pending transaction, releases the reserve, and does not modify balances', async () => {
+    const created = await createTransaction(ana, bruno, '60000.00').expect(201);
 
-    const rechazada = await request(app)
-      .patch(`/transactions/${creada.body.id}/reject`)
+    const rejected = await request(app)
+      .patch(`/transactions/${created.body.id}/reject`)
       .expect(200);
 
-    expect(rechazada.body).toMatchObject({ estado: 'rechazada' });
+    expect(rejected.body).toMatchObject({ status: 'rejected' });
 
-    expect(await leerUsuario(ana)).toMatchObject({
-      saldo: '100000.00',
-      saldoReservado: '0.00',
-      saldoDisponible: '100000.00',
+    expect(await readUser(ana)).toMatchObject({
+      balance: '100000.00',
+      reservedBalance: '0.00',
+      availableBalance: '100000.00',
     });
-    expect(await leerUsuario(bruno)).toMatchObject({ saldo: '0.00' });
+    expect(await readUser(bruno)).toMatchObject({ balance: '0.00' });
   });
 
-  it('devuelve 409 si ya fue rechazada', async () => {
-    const creada = await crearTransaccion(ana, bruno, '60000.00').expect(201);
+  it('returns 409 when it was already rejected', async () => {
+    const created = await createTransaction(ana, bruno, '60000.00').expect(201);
 
-    await request(app).patch(`/transactions/${creada.body.id}/reject`).expect(200);
-    await request(app).patch(`/transactions/${creada.body.id}/reject`).expect(409);
+    await request(app).patch(`/transactions/${created.body.id}/reject`).expect(200);
+    await request(app).patch(`/transactions/${created.body.id}/reject`).expect(409);
   });
 
-  it('libera la reserva y permite volver a gastar ese saldo', async () => {
-    const creada = await crearTransaccion(ana, bruno, '60000.00').expect(201);
+  it('releases the reserve and allows spending that balance again', async () => {
+    const created = await createTransaction(ana, bruno, '60000.00').expect(201);
 
-    await crearTransaccion(ana, bruno, '50000.00').expect(422);
-    await request(app).patch(`/transactions/${creada.body.id}/reject`).expect(200);
-    await crearTransaccion(ana, bruno, '50000.00').expect(201);
+    await createTransaction(ana, bruno, '50000.00').expect(422);
+    await request(app).patch(`/transactions/${created.body.id}/reject`).expect(200);
+    await createTransaction(ana, bruno, '50000.00').expect(201);
 
-    expect(await leerUsuario(ana)).toMatchObject({ saldo: '50000.00' });
+    expect(await readUser(ana)).toMatchObject({ balance: '50000.00' });
   });
 });
 
 describe('GET /transactions', () => {
-  it('lista las transacciones donde el usuario es origen o destino, ordenadas por fecha', async () => {
-    const carla = await crearUsuarioDePrueba('Carla', 'carla@test.app', '20000.00');
+  it('lists the transactions where the user is the origin or the destination, ordered by date', async () => {
+    const carla = await createTestUser('Carla', 'carla@test.app', '20000.00');
 
-    await crearTransaccion(ana, bruno, '1000.00').expect(201);
-    await crearTransaccion(carla, ana, '2000.00').expect(201);
-    await crearTransaccion(carla, bruno, '3000.00').expect(201);
+    await createTransaction(ana, bruno, '1000.00').expect(201);
+    await createTransaction(carla, ana, '2000.00').expect(201);
+    await createTransaction(carla, bruno, '3000.00').expect(201);
 
-    const respuesta = await request(app).get('/transactions').query({ userId: ana }).expect(200);
+    const response = await request(app).get('/transactions').query({ userId: ana }).expect(200);
 
-    expect(respuesta.body.total).toBe(2);
+    expect(response.body.total).toBe(2);
 
-    const fechas = respuesta.body.transacciones.map((t: { fecha: string }) => t.fecha);
-    expect([...fechas].sort().reverse()).toEqual(fechas);
+    const dates = response.body.transactions.map((t: { createdAt: string }) => t.createdAt);
+    expect([...dates].sort().reverse()).toEqual(dates);
 
-    const montos = respuesta.body.transacciones.map((t: { monto: string }) => t.monto);
-    expect(montos).toEqual(['2000.00', '1000.00']);
+    const amounts = response.body.transactions.map((t: { amount: string }) => t.amount);
+    expect(amounts).toEqual(['2000.00', '1000.00']);
   });
 
-  it('acepta orden ascendente', async () => {
-    await crearTransaccion(ana, bruno, '1000.00').expect(201);
-    await crearTransaccion(ana, bruno, '2000.00').expect(201);
+  it('accepts ascending order', async () => {
+    await createTransaction(ana, bruno, '1000.00').expect(201);
+    await createTransaction(ana, bruno, '2000.00').expect(201);
 
-    const respuesta = await request(app)
+    const response = await request(app)
       .get('/transactions')
-      .query({ userId: ana, orden: 'asc' })
+      .query({ userId: ana, order: 'asc' })
       .expect(200);
 
-    const montos = respuesta.body.transacciones.map((t: { monto: string }) => t.monto);
-    expect(montos).toEqual(['1000.00', '2000.00']);
+    const amounts = response.body.transactions.map((t: { amount: string }) => t.amount);
+    expect(amounts).toEqual(['1000.00', '2000.00']);
   });
 
-  it('devuelve 404 si el usuario no existe', async () => {
-    await request(app).get('/transactions').query({ userId: UUID_INEXISTENTE }).expect(404);
+  it('returns 404 when the user does not exist', async () => {
+    await request(app).get('/transactions').query({ userId: NONEXISTENT_UUID }).expect(404);
   });
 
-  it('devuelve 400 si falta userId', async () => {
+  it('returns 400 when userId is missing', async () => {
     await request(app).get('/transactions').expect(400);
   });
 });
 
 describe('GET /transactions/:id', () => {
-  it('expone el rastro de auditoría de una confirmación directa', async () => {
-    const creada = await crearTransaccion(ana, bruno, '1000.00').expect(201);
+  it('exposes the audit trail of a direct confirmation', async () => {
+    const created = await createTransaction(ana, bruno, '1000.00').expect(201);
 
-    const detalle = await request(app).get(`/transactions/${creada.body.id}`).expect(200);
+    const detail = await request(app).get(`/transactions/${created.body.id}`).expect(200);
 
-    expect(detalle.body.movimientos).toHaveLength(2);
-    expect(detalle.body.movimientos).toEqual(
+    expect(detail.body.entries).toHaveLength(2);
+    expect(detail.body.entries).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ usuario: ana, tipo: 'debito', saldoResultante: '99000.00' }),
-        expect.objectContaining({ usuario: bruno, tipo: 'credito', saldoResultante: '1000.00' }),
+        expect.objectContaining({ user: ana, type: 'debit', balanceAfter: '99000.00' }),
+        expect.objectContaining({ user: bruno, type: 'credit', balanceAfter: '1000.00' }),
       ]),
     );
   });
 
-  it('registra reserva y luego débito/crédito al aprobar', async () => {
-    const creada = await crearTransaccion(ana, bruno, '60000.00').expect(201);
-    await request(app).patch(`/transactions/${creada.body.id}/approve`).expect(200);
+  it('records a reserve and then a debit/credit on approval', async () => {
+    const created = await createTransaction(ana, bruno, '60000.00').expect(201);
+    await request(app).patch(`/transactions/${created.body.id}/approve`).expect(200);
 
-    const detalle = await request(app).get(`/transactions/${creada.body.id}`).expect(200);
+    const detail = await request(app).get(`/transactions/${created.body.id}`).expect(200);
 
-    const tipos = detalle.body.movimientos.map((m: { tipo: string }) => m.tipo);
-    expect(tipos).toContain('reserva');
-    expect(tipos).toContain('debito');
-    expect(tipos).toContain('credito');
+    const types = detail.body.entries.map((e: { type: string }) => e.type);
+    expect(types).toContain('reserve');
+    expect(types).toContain('debit');
+    expect(types).toContain('credit');
   });
 
-  it('registra reserva y liberación al rechazar', async () => {
-    const creada = await crearTransaccion(ana, bruno, '60000.00').expect(201);
-    await request(app).patch(`/transactions/${creada.body.id}/reject`).expect(200);
+  it('records a reserve and a release on rejection', async () => {
+    const created = await createTransaction(ana, bruno, '60000.00').expect(201);
+    await request(app).patch(`/transactions/${created.body.id}/reject`).expect(200);
 
-    const detalle = await request(app).get(`/transactions/${creada.body.id}`).expect(200);
+    const detail = await request(app).get(`/transactions/${created.body.id}`).expect(200);
 
-    const tipos = detalle.body.movimientos.map((m: { tipo: string }) => m.tipo);
-    expect(tipos).toEqual(['reserva', 'liberacion']);
+    const types = detail.body.entries.map((e: { type: string }) => e.type);
+    expect(types).toEqual(['reserve', 'release']);
   });
 });

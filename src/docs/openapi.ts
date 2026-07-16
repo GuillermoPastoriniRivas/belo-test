@@ -4,103 +4,103 @@ const errorResponse = {
     error: {
       type: 'object',
       properties: {
-        codigo: { type: 'string', example: 'SALDO_INSUFICIENTE' },
-        mensaje: { type: 'string' },
-        detalle: { type: 'object', additionalProperties: { type: 'string' } },
+        code: { type: 'string', example: 'INSUFFICIENT_BALANCE' },
+        message: { type: 'string' },
+        details: { type: 'object', additionalProperties: { type: 'string' } },
       },
-      required: ['codigo', 'mensaje'],
+      required: ['code', 'message'],
     },
   },
 } as const;
 
-const usuario = {
+const user = {
   type: 'object',
   properties: {
     id: { type: 'string', format: 'uuid' },
-    nombre: { type: 'string', example: 'Ana Gómez' },
+    name: { type: 'string', example: 'Ana Gómez' },
     email: { type: 'string', format: 'email', example: 'ana@belo.app' },
-    saldo: { type: 'string', example: '100000.00' },
-    saldoReservado: { type: 'string', example: '60000.00' },
-    saldoDisponible: { type: 'string', example: '40000.00' },
-    creadoEn: { type: 'string', format: 'date-time' },
+    balance: { type: 'string', example: '100000.00' },
+    reservedBalance: { type: 'string', example: '60000.00' },
+    availableBalance: { type: 'string', example: '40000.00' },
+    createdAt: { type: 'string', format: 'date-time' },
   },
 } as const;
 
-const transaccion = {
+const transaction = {
   type: 'object',
   properties: {
     id: { type: 'string', format: 'uuid' },
-    origen: { type: 'string', format: 'uuid' },
-    destino: { type: 'string', format: 'uuid' },
-    monto: { type: 'string', example: '60000.00' },
-    estado: { type: 'string', enum: ['pendiente', 'confirmada', 'rechazada'] },
-    fecha: { type: 'string', format: 'date-time' },
-    resueltaEn: { type: 'string', format: 'date-time', nullable: true },
+    origin: { type: 'string', format: 'uuid' },
+    destination: { type: 'string', format: 'uuid' },
+    amount: { type: 'string', example: '60000.00' },
+    status: { type: 'string', enum: ['pending', 'confirmed', 'rejected'] },
+    createdAt: { type: 'string', format: 'date-time' },
+    resolvedAt: { type: 'string', format: 'date-time', nullable: true },
   },
 } as const;
 
-const movimiento = {
+const ledgerEntry = {
   type: 'object',
   properties: {
     id: { type: 'string', format: 'uuid' },
-    usuario: { type: 'string', format: 'uuid' },
-    tipo: { type: 'string', enum: ['reserva', 'liberacion', 'debito', 'credito'] },
-    monto: { type: 'string', example: '60000.00' },
-    saldoResultante: { type: 'string', example: '40000.00' },
-    saldoReservadoResultante: { type: 'string', example: '0.00' },
-    fecha: { type: 'string', format: 'date-time' },
+    user: { type: 'string', format: 'uuid' },
+    type: { type: 'string', enum: ['reserve', 'release', 'debit', 'credit'] },
+    amount: { type: 'string', example: '60000.00' },
+    balanceAfter: { type: 'string', example: '40000.00' },
+    reservedAfter: { type: 'string', example: '0.00' },
+    createdAt: { type: 'string', format: 'date-time' },
   },
 } as const;
 
 export const openapiDocument = {
   openapi: '3.0.3',
   info: {
-    title: 'Mini Plataforma Fintech',
+    title: 'Mini Fintech Platform',
     version: '1.0.0',
     description: [
-      'API de cuentas virtuales en pesos y pagos internos entre usuarios.',
+      'API for virtual accounts in pesos and internal payments between users.',
       '',
-      '### Reglas de negocio',
-      '- Las transacciones de hasta **$50.000** se confirman automáticamente y mueven el dinero al instante.',
-      '- Las transacciones de **más de $50.000** quedan `pendiente` y **reservan** el saldo del origen hasta que se aprueben o rechacen.',
-      '- El saldo disponible de un usuario es `saldo - saldoReservado`. Nunca puede ser negativo.',
-      '- Aprobar una transacción pendiente mueve los fondos; rechazarla libera la reserva sin mover dinero.',
-      '- Todas las operaciones son atómicas y toman locks de fila, por lo que dos transacciones simultáneas del mismo origen nunca superan su saldo disponible.',
+      '### Business rules',
+      '- Transactions up to **$50,000** are confirmed automatically and move the money instantly.',
+      '- Transactions above **$50,000** stay `pending` and **reserve** the origin balance until they are approved or rejected.',
+      "- A user's available balance is `balance - reservedBalance`. It can never be negative.",
+      '- Approving a pending transaction moves the funds; rejecting it releases the reserve without moving money.',
+      '- Every operation is atomic and takes row locks, so two simultaneous transactions from the same origin can never exceed its available balance.',
       '',
-      'Los importes se expresan en pesos como string decimal con 2 decimales (`"60000.00"`) para no perder precisión.',
+      'Amounts are expressed in pesos as a decimal string with 2 decimals (`"60000.00"`) to avoid losing precision.',
     ].join('\n'),
   },
   servers: [{ url: 'http://localhost:3000', description: 'Local' }],
   tags: [
-    { name: 'Usuarios', description: 'Alta y consulta de cuentas virtuales' },
-    { name: 'Transacciones', description: 'Pagos internos entre usuarios' },
+    { name: 'Users', description: 'Creation and lookup of virtual accounts' },
+    { name: 'Transactions', description: 'Internal payments between users' },
   ],
   paths: {
     '/health': {
       get: {
-        tags: ['Usuarios'],
-        summary: 'Estado del servicio y de la base de datos',
-        responses: { '200': { description: 'Servicio operativo' } },
+        tags: ['Users'],
+        summary: 'Service and database status',
+        responses: { '200': { description: 'Service operational' } },
       },
     },
     '/users': {
       post: {
-        tags: ['Usuarios'],
-        summary: 'Crea un usuario con saldo inicial',
+        tags: ['Users'],
+        summary: 'Creates a user with an initial balance',
         requestBody: {
           required: true,
           content: {
             'application/json': {
               schema: {
                 type: 'object',
-                required: ['nombre', 'email'],
+                required: ['name', 'email'],
                 properties: {
-                  nombre: { type: 'string', example: 'Ana Gómez' },
+                  name: { type: 'string', example: 'Ana Gómez' },
                   email: { type: 'string', format: 'email', example: 'ana@belo.app' },
-                  saldoInicial: {
+                  initialBalance: {
                     oneOf: [{ type: 'string' }, { type: 'number' }],
                     example: '100000.00',
-                    description: 'Pesos. Por defecto 0.',
+                    description: 'Pesos. Defaults to 0.',
                   },
                 },
               },
@@ -109,32 +109,32 @@ export const openapiDocument = {
         },
         responses: {
           '201': {
-            description: 'Usuario creado',
-            content: { 'application/json': { schema: usuario } },
+            description: 'User created',
+            content: { 'application/json': { schema: user } },
           },
           '400': {
-            description: 'Datos inválidos',
+            description: 'Invalid data',
             content: { 'application/json': { schema: errorResponse } },
           },
           '409': {
-            description: 'El email ya está registrado',
+            description: 'The email is already registered',
             content: { 'application/json': { schema: errorResponse } },
           },
         },
       },
       get: {
-        tags: ['Usuarios'],
-        summary: 'Lista todos los usuarios',
+        tags: ['Users'],
+        summary: 'Lists all users',
         responses: {
           '200': {
-            description: 'Listado de usuarios',
+            description: 'User listing',
             content: {
               'application/json': {
                 schema: {
                   type: 'object',
                   properties: {
                     total: { type: 'integer' },
-                    usuarios: { type: 'array', items: usuario },
+                    users: { type: 'array', items: user },
                   },
                 },
               },
@@ -145,8 +145,8 @@ export const openapiDocument = {
     },
     '/users/{id}': {
       get: {
-        tags: ['Usuarios'],
-        summary: 'Obtiene un usuario y sus saldos',
+        tags: ['Users'],
+        summary: 'Gets a user and their balances',
         parameters: [
           {
             name: 'id',
@@ -156,9 +156,9 @@ export const openapiDocument = {
           },
         ],
         responses: {
-          '200': { description: 'Usuario', content: { 'application/json': { schema: usuario } } },
+          '200': { description: 'User', content: { 'application/json': { schema: user } } },
           '404': {
-            description: 'Usuario inexistente',
+            description: 'User does not exist',
             content: { 'application/json': { schema: errorResponse } },
           },
         },
@@ -166,13 +166,13 @@ export const openapiDocument = {
     },
     '/transactions': {
       post: {
-        tags: ['Transacciones'],
-        summary: 'Crea una transacción entre dos usuarios',
+        tags: ['Transactions'],
+        summary: 'Creates a transaction between two users',
         description: [
-          'Valida que origen y destino existan, que sean distintos y que el origen tenga saldo disponible.',
+          'Validates that the origin and destination exist, that they are different, and that the origin has enough available balance.',
           '',
-          'Si el monto es **mayor a $50.000** la transacción queda `pendiente` y el importe se reserva.',
-          'Si es **menor o igual a $50.000** se confirma en el acto: se debita del origen y se acredita al destino.',
+          'If the amount is **greater than $50,000** the transaction stays `pending` and the amount is reserved.',
+          'If it is **$50,000 or less** it is confirmed on the spot: the origin is debited and the destination is credited.',
         ].join('\n'),
         requestBody: {
           required: true,
@@ -180,14 +180,14 @@ export const openapiDocument = {
             'application/json': {
               schema: {
                 type: 'object',
-                required: ['origen', 'destino', 'monto'],
+                required: ['origin', 'destination', 'amount'],
                 properties: {
-                  origen: { type: 'string', format: 'uuid' },
-                  destino: { type: 'string', format: 'uuid' },
-                  monto: {
+                  origin: { type: 'string', format: 'uuid' },
+                  destination: { type: 'string', format: 'uuid' },
+                  amount: {
                     oneOf: [{ type: 'string' }, { type: 'number' }],
                     example: '60000.00',
-                    description: 'Pesos, hasta 2 decimales. Debe ser mayor a cero.',
+                    description: 'Pesos, up to 2 decimals. Must be greater than zero.',
                   },
                 },
               },
@@ -196,27 +196,27 @@ export const openapiDocument = {
         },
         responses: {
           '201': {
-            description: 'Transacción creada (confirmada o pendiente según el monto)',
-            content: { 'application/json': { schema: transaccion } },
+            description: 'Transaction created (confirmed or pending depending on the amount)',
+            content: { 'application/json': { schema: transaction } },
           },
           '400': {
-            description: 'Datos inválidos',
+            description: 'Invalid data',
             content: { 'application/json': { schema: errorResponse } },
           },
           '404': {
-            description: 'Origen o destino inexistente',
+            description: 'Origin or destination does not exist',
             content: { 'application/json': { schema: errorResponse } },
           },
           '422': {
-            description: 'Saldo insuficiente, monto no positivo u origen igual a destino',
+            description: 'Insufficient balance, non-positive amount, or origin equal to destination',
             content: { 'application/json': { schema: errorResponse } },
           },
         },
       },
       get: {
-        tags: ['Transacciones'],
-        summary: 'Lista las transacciones de un usuario, ordenadas por fecha',
-        description: 'Incluye las transacciones en las que el usuario es origen o destino.',
+        tags: ['Transactions'],
+        summary: "Lists a user's transactions, ordered by date",
+        description: 'Includes the transactions where the user is the origin or the destination.',
         parameters: [
           {
             name: 'userId',
@@ -225,7 +225,7 @@ export const openapiDocument = {
             schema: { type: 'string', format: 'uuid' },
           },
           {
-            name: 'orden',
+            name: 'order',
             in: 'query',
             required: false,
             schema: { type: 'string', enum: ['asc', 'desc'], default: 'desc' },
@@ -233,7 +233,7 @@ export const openapiDocument = {
         ],
         responses: {
           '200': {
-            description: 'Listado de transacciones',
+            description: 'Transaction listing',
             content: {
               'application/json': {
                 schema: {
@@ -241,14 +241,14 @@ export const openapiDocument = {
                   properties: {
                     userId: { type: 'string', format: 'uuid' },
                     total: { type: 'integer' },
-                    transacciones: { type: 'array', items: transaccion },
+                    transactions: { type: 'array', items: transaction },
                   },
                 },
               },
             },
           },
           '404': {
-            description: 'Usuario inexistente',
+            description: 'User does not exist',
             content: { 'application/json': { schema: errorResponse } },
           },
         },
@@ -256,10 +256,10 @@ export const openapiDocument = {
     },
     '/transactions/{id}': {
       get: {
-        tags: ['Transacciones'],
-        summary: 'Detalle de una transacción con su libro de movimientos',
+        tags: ['Transactions'],
+        summary: 'Transaction detail with its ledger entries',
         description:
-          'Devuelve el rastro de auditoría: cada asiento que tocó un saldo y cómo quedó la cuenta después.',
+          'Returns the audit trail: every entry that touched a balance and how the account ended up afterwards.',
         parameters: [
           {
             name: 'id',
@@ -270,15 +270,15 @@ export const openapiDocument = {
         ],
         responses: {
           '200': {
-            description: 'Transacción con movimientos',
+            description: 'Transaction with ledger entries',
             content: {
               'application/json': {
                 schema: {
                   allOf: [
-                    transaccion,
+                    transaction,
                     {
                       type: 'object',
-                      properties: { movimientos: { type: 'array', items: movimiento } },
+                      properties: { entries: { type: 'array', items: ledgerEntry } },
                     },
                   ],
                 },
@@ -286,7 +286,7 @@ export const openapiDocument = {
             },
           },
           '404': {
-            description: 'Transacción inexistente',
+            description: 'Transaction does not exist',
             content: { 'application/json': { schema: errorResponse } },
           },
         },
@@ -294,10 +294,10 @@ export const openapiDocument = {
     },
     '/transactions/{id}/approve': {
       patch: {
-        tags: ['Transacciones'],
-        summary: 'Aprueba una transacción pendiente y mueve los fondos',
+        tags: ['Transactions'],
+        summary: 'Approves a pending transaction and moves the funds',
         description:
-          'Sólo puede usarse si el estado es `pendiente`. El importe ya estaba reservado, así que la aprobación nunca falla por saldo.',
+          'Can only be used while the status is `pending`. The amount was already reserved, so approval never fails for lack of balance.',
         parameters: [
           {
             name: 'id',
@@ -308,15 +308,15 @@ export const openapiDocument = {
         ],
         responses: {
           '200': {
-            description: 'Transacción confirmada',
-            content: { 'application/json': { schema: transaccion } },
+            description: 'Transaction confirmed',
+            content: { 'application/json': { schema: transaction } },
           },
           '404': {
-            description: 'Transacción inexistente',
+            description: 'Transaction does not exist',
             content: { 'application/json': { schema: errorResponse } },
           },
           '409': {
-            description: 'La transacción ya no está pendiente',
+            description: 'The transaction is no longer pending',
             content: { 'application/json': { schema: errorResponse } },
           },
         },
@@ -324,9 +324,9 @@ export const openapiDocument = {
     },
     '/transactions/{id}/reject': {
       patch: {
-        tags: ['Transacciones'],
-        summary: 'Rechaza una transacción pendiente y libera la reserva',
-        description: 'No modifica saldos: sólo devuelve el importe reservado al saldo disponible.',
+        tags: ['Transactions'],
+        summary: 'Rejects a pending transaction and releases the reserve',
+        description: 'Does not modify balances: it only returns the reserved amount to the available balance.',
         parameters: [
           {
             name: 'id',
@@ -337,15 +337,15 @@ export const openapiDocument = {
         ],
         responses: {
           '200': {
-            description: 'Transacción rechazada',
-            content: { 'application/json': { schema: transaccion } },
+            description: 'Transaction rejected',
+            content: { 'application/json': { schema: transaction } },
           },
           '404': {
-            description: 'Transacción inexistente',
+            description: 'Transaction does not exist',
             content: { 'application/json': { schema: errorResponse } },
           },
           '409': {
-            description: 'La transacción ya no está pendiente',
+            description: 'The transaction is no longer pending',
             content: { 'application/json': { schema: errorResponse } },
           },
         },

@@ -2,169 +2,169 @@ import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   app,
-  cerrarConexion,
-  crearTransaccion,
-  crearUsuarioDePrueba,
-  leerUsuario,
-  limpiarBaseDeDatos,
-  sumaDeSaldos,
+  cleanDatabase,
+  closeConnection,
+  createTestUser,
+  createTransaction,
+  readUser,
+  totalBalance,
 } from './helpers.js';
 
 let ana = '';
 let bruno = '';
 
 beforeEach(async () => {
-  await limpiarBaseDeDatos();
-  ana = await crearUsuarioDePrueba('Ana', 'ana@test.app', '100000.00');
-  bruno = await crearUsuarioDePrueba('Bruno', 'bruno@test.app', '0.00');
+  await cleanDatabase();
+  ana = await createTestUser('Ana', 'ana@test.app', '100000.00');
+  bruno = await createTestUser('Bruno', 'bruno@test.app', '0.00');
 });
 
-afterAll(cerrarConexion);
+afterAll(closeConnection);
 
-describe('transacciones simultáneas del mismo origen', () => {
-  it('nunca permite gastar más que el saldo disponible con confirmaciones automáticas', async () => {
-    const intentos = 10;
-    const monto = '30000.00';
+describe('simultaneous transactions from the same origin', () => {
+  it('never allows spending more than the available balance with automatic confirmations', async () => {
+    const attempts = 10;
+    const amount = '30000.00';
 
-    const respuestas = await Promise.all(
-      Array.from({ length: intentos }, () => crearTransaccion(ana, bruno, monto)),
+    const responses = await Promise.all(
+      Array.from({ length: attempts }, () => createTransaction(ana, bruno, amount)),
     );
 
-    const confirmadas = respuestas.filter((r) => r.status === 201);
-    const rechazadas = respuestas.filter((r) => r.status === 422);
+    const confirmed = responses.filter((r) => r.status === 201);
+    const rejected = responses.filter((r) => r.status === 422);
 
-    expect(confirmadas).toHaveLength(3);
-    expect(rechazadas).toHaveLength(7);
-    expect(rechazadas.every((r) => r.body.error.codigo === 'SALDO_INSUFICIENTE')).toBe(true);
+    expect(confirmed).toHaveLength(3);
+    expect(rejected).toHaveLength(7);
+    expect(rejected.every((r) => r.body.error.code === 'INSUFFICIENT_BALANCE')).toBe(true);
 
-    expect(await leerUsuario(ana)).toMatchObject({
-      saldo: '10000.00',
-      saldoDisponible: '10000.00',
+    expect(await readUser(ana)).toMatchObject({
+      balance: '10000.00',
+      availableBalance: '10000.00',
     });
-    expect(await leerUsuario(bruno)).toMatchObject({ saldo: '90000.00' });
+    expect(await readUser(bruno)).toMatchObject({ balance: '90000.00' });
   });
 
-  it('nunca reserva más que el saldo disponible con transacciones pendientes', async () => {
-    const intentos = 5;
-    const monto = '60000.00';
+  it('never reserves more than the available balance with pending transactions', async () => {
+    const attempts = 5;
+    const amount = '60000.00';
 
-    const respuestas = await Promise.all(
-      Array.from({ length: intentos }, () => crearTransaccion(ana, bruno, monto)),
+    const responses = await Promise.all(
+      Array.from({ length: attempts }, () => createTransaction(ana, bruno, amount)),
     );
 
-    const pendientes = respuestas.filter((r) => r.status === 201);
-    const rechazadas = respuestas.filter((r) => r.status === 422);
+    const pending = responses.filter((r) => r.status === 201);
+    const rejected = responses.filter((r) => r.status === 422);
 
-    expect(pendientes).toHaveLength(1);
-    expect(rechazadas).toHaveLength(4);
-    expect(pendientes[0]?.body.estado).toBe('pendiente');
+    expect(pending).toHaveLength(1);
+    expect(rejected).toHaveLength(4);
+    expect(pending[0]?.body.status).toBe('pending');
 
-    expect(await leerUsuario(ana)).toMatchObject({
-      saldo: '100000.00',
-      saldoReservado: '60000.00',
-      saldoDisponible: '40000.00',
+    expect(await readUser(ana)).toMatchObject({
+      balance: '100000.00',
+      reservedBalance: '60000.00',
+      availableBalance: '40000.00',
     });
   });
 
-  it('no deja que una pendiente y una automática simultáneas superen el saldo', async () => {
-    const respuestas = await Promise.all([
-      crearTransaccion(ana, bruno, '60000.00'),
-      crearTransaccion(ana, bruno, '50000.00'),
+  it('does not let a simultaneous pending and automatic pair exceed the balance', async () => {
+    const responses = await Promise.all([
+      createTransaction(ana, bruno, '60000.00'),
+      createTransaction(ana, bruno, '50000.00'),
     ]);
 
-    const exitosas = respuestas.filter((r) => r.status === 201);
-    const totalComprometido = exitosas.reduce(
-      (total, r) => total + Number(r.body.monto.replace('.', '')),
+    const successful = responses.filter((r) => r.status === 201);
+    const totalCommitted = successful.reduce(
+      (total, r) => total + Number(r.body.amount.replace('.', '')),
       0,
     );
 
-    expect(totalComprometido).toBeLessThanOrEqual(10_000_000);
+    expect(totalCommitted).toBeLessThanOrEqual(10_000_000);
 
-    const anaFinal = await leerUsuario(ana);
-    expect(Number(anaFinal.saldoDisponible)).toBeGreaterThanOrEqual(0);
+    const finalAna = await readUser(ana);
+    expect(Number(finalAna.availableBalance)).toBeGreaterThanOrEqual(0);
   });
 
-  it('conserva el dinero total del sistema bajo carga concurrente', async () => {
-    const totalInicial = await sumaDeSaldos();
+  it('preserves the total money in the system under concurrent load', async () => {
+    const initialTotal = await totalBalance();
 
     await Promise.all(
-      Array.from({ length: 12 }, (_, indice) =>
-        crearTransaccion(ana, bruno, indice % 2 === 0 ? '10000.00' : '20000.00'),
+      Array.from({ length: 12 }, (_, index) =>
+        createTransaction(ana, bruno, index % 2 === 0 ? '10000.00' : '20000.00'),
       ),
     );
 
-    expect(await sumaDeSaldos()).toBe(totalInicial);
+    expect(await totalBalance()).toBe(initialTotal);
   });
 });
 
-describe('resolución simultánea de la misma transacción pendiente', () => {
-  it('sólo una de dos aprobaciones concurrentes tiene efecto', async () => {
-    const creada = await crearTransaccion(ana, bruno, '60000.00').expect(201);
+describe('simultaneous resolution of the same pending transaction', () => {
+  it('only one of two concurrent approvals takes effect', async () => {
+    const created = await createTransaction(ana, bruno, '60000.00').expect(201);
 
-    const respuestas = await Promise.all([
-      request(app).patch(`/transactions/${creada.body.id}/approve`),
-      request(app).patch(`/transactions/${creada.body.id}/approve`),
+    const responses = await Promise.all([
+      request(app).patch(`/transactions/${created.body.id}/approve`),
+      request(app).patch(`/transactions/${created.body.id}/approve`),
     ]);
 
-    expect(respuestas.filter((r) => r.status === 200)).toHaveLength(1);
-    expect(respuestas.filter((r) => r.status === 409)).toHaveLength(1);
+    expect(responses.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(responses.filter((r) => r.status === 409)).toHaveLength(1);
 
-    expect(await leerUsuario(bruno)).toMatchObject({ saldo: '60000.00' });
-    expect(await leerUsuario(ana)).toMatchObject({
-      saldo: '40000.00',
-      saldoReservado: '0.00',
+    expect(await readUser(bruno)).toMatchObject({ balance: '60000.00' });
+    expect(await readUser(ana)).toMatchObject({
+      balance: '40000.00',
+      reservedBalance: '0.00',
     });
   });
 
-  it('aprobar y rechazar a la vez deja un único resultado coherente', async () => {
-    const creada = await crearTransaccion(ana, bruno, '60000.00').expect(201);
+  it('approving and rejecting at the same time leaves a single coherent outcome', async () => {
+    const created = await createTransaction(ana, bruno, '60000.00').expect(201);
 
-    const respuestas = await Promise.all([
-      request(app).patch(`/transactions/${creada.body.id}/approve`),
-      request(app).patch(`/transactions/${creada.body.id}/reject`),
+    const responses = await Promise.all([
+      request(app).patch(`/transactions/${created.body.id}/approve`),
+      request(app).patch(`/transactions/${created.body.id}/reject`),
     ]);
 
-    expect(respuestas.filter((r) => r.status === 200)).toHaveLength(1);
-    expect(respuestas.filter((r) => r.status === 409)).toHaveLength(1);
+    expect(responses.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(responses.filter((r) => r.status === 409)).toHaveLength(1);
 
-    const ganadora = respuestas.find((r) => r.status === 200)!;
-    const anaFinal = await leerUsuario(ana);
-    const brunoFinal = await leerUsuario(bruno);
+    const winner = responses.find((r) => r.status === 200)!;
+    const finalAna = await readUser(ana);
+    const finalBruno = await readUser(bruno);
 
-    expect(anaFinal.saldoReservado).toBe('0.00');
+    expect(finalAna.reservedBalance).toBe('0.00');
 
-    if (ganadora.body.estado === 'confirmada') {
-      expect(anaFinal.saldo).toBe('40000.00');
-      expect(brunoFinal.saldo).toBe('60000.00');
+    if (winner.body.status === 'confirmed') {
+      expect(finalAna.balance).toBe('40000.00');
+      expect(finalBruno.balance).toBe('60000.00');
     } else {
-      expect(anaFinal.saldo).toBe('100000.00');
-      expect(brunoFinal.saldo).toBe('0.00');
+      expect(finalAna.balance).toBe('100000.00');
+      expect(finalBruno.balance).toBe('0.00');
     }
   });
 
-  it('mantiene el saldo del origen no negativo tras aprobar todas las pendientes posibles', async () => {
-    const carla = await crearUsuarioDePrueba('Carla', 'carla@test.app', '180000.00');
+  it('keeps the origin balance non-negative after approving every possible pending transaction', async () => {
+    const carla = await createTestUser('Carla', 'carla@test.app', '180000.00');
 
-    const creadas = await Promise.all([
-      crearTransaccion(carla, bruno, '60000.00'),
-      crearTransaccion(carla, bruno, '60000.00'),
-      crearTransaccion(carla, bruno, '60000.00'),
+    const created = await Promise.all([
+      createTransaction(carla, bruno, '60000.00'),
+      createTransaction(carla, bruno, '60000.00'),
+      createTransaction(carla, bruno, '60000.00'),
     ]);
 
-    const pendientes = creadas.filter((r) => r.status === 201);
-    expect(pendientes).toHaveLength(3);
+    const pending = created.filter((r) => r.status === 201);
+    expect(pending).toHaveLength(3);
 
-    const aprobaciones = await Promise.all(
-      pendientes.map((r) => request(app).patch(`/transactions/${r.body.id}/approve`)),
+    const approvals = await Promise.all(
+      pending.map((r) => request(app).patch(`/transactions/${r.body.id}/approve`)),
     );
 
-    expect(aprobaciones.every((r) => r.status === 200)).toBe(true);
+    expect(approvals.every((r) => r.status === 200)).toBe(true);
 
-    expect(await leerUsuario(carla)).toMatchObject({
-      saldo: '0.00',
-      saldoReservado: '0.00',
-      saldoDisponible: '0.00',
+    expect(await readUser(carla)).toMatchObject({
+      balance: '0.00',
+      reservedBalance: '0.00',
+      availableBalance: '0.00',
     });
-    expect(await leerUsuario(bruno)).toMatchObject({ saldo: '180000.00' });
+    expect(await readUser(bruno)).toMatchObject({ balance: '180000.00' });
   });
 });

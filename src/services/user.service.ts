@@ -1,32 +1,32 @@
-import type { Usuario } from '../domain/entities.js';
-import { UsuarioNoEncontrado } from '../domain/errors.js';
-import type { NuevoUsuario, UnidadDeTrabajo } from '../ports/repositories.js';
+import type { User } from '../domain/entities.js';
+import { UserNotFound } from '../domain/errors.js';
+import type { NewUser, UnitOfWork } from '../ports/repositories.js';
 
-export interface ServicioDeUsuarios {
-  crear(usuario: NuevoUsuario): Promise<Usuario>;
-  listar(): Promise<Usuario[]>;
-  obtener(usuarioId: string): Promise<Usuario>;
+export interface UserService {
+  create(user: NewUser): Promise<User>;
+  list(): Promise<User[]>;
+  get(userId: string): Promise<User>;
 }
 
-export function crearServicioDeUsuarios(unidadDeTrabajo: UnidadDeTrabajo): ServicioDeUsuarios {
+export function createUserService(unitOfWork: UnitOfWork): UserService {
   return {
-    async crear(usuario: NuevoUsuario): Promise<Usuario> {
-      return unidadDeTrabajo.ejecutar((repositorios) => repositorios.usuarios.crear(usuario));
+    async create(user: NewUser): Promise<User> {
+      return unitOfWork.run((repositories) => repositories.users.create(user));
     },
 
-    async listar(): Promise<Usuario[]> {
-      return unidadDeTrabajo.ejecutar((repositorios) => repositorios.usuarios.listar());
+    async list(): Promise<User[]> {
+      return unitOfWork.run((repositories) => repositories.users.list());
     },
 
-    async obtener(usuarioId: string): Promise<Usuario> {
-      return unidadDeTrabajo.ejecutar(async (repositorios) => {
-        const usuario = await repositorios.usuarios.buscarPorId(usuarioId);
+    async get(userId: string): Promise<User> {
+      return unitOfWork.run(async (repositories) => {
+        const user = await repositories.users.findById(userId);
 
-        if (!usuario) {
-          throw new UsuarioNoEncontrado(usuarioId);
+        if (!user) {
+          throw new UserNotFound(userId);
         }
 
-        return usuario;
+        return user;
       });
     },
   };

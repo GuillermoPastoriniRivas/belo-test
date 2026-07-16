@@ -12,10 +12,10 @@ export const prisma = new PrismaClient({
   log: env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
 });
 
-export async function comprobarConexion(): Promise<void> {
+export async function checkConnection(): Promise<void> {
   await prisma.$queryRaw`SELECT 1`;
 }
 
-export async function cerrarConexion(): Promise<void> {
+export async function closeConnection(): Promise<void> {
   await prisma.$disconnect();
 }

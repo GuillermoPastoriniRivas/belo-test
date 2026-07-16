@@ -24,9 +24,9 @@ model User {
 }
 
 enum TransactionStatus {
-  PENDIENTE
-  CONFIRMADA
-  RECHAZADA
+  PENDING
+  CONFIRMED
+  REJECTED
 
   @@map("transaction_status")
 }
@@ -36,7 +36,7 @@ model Transaction {
   originId      String            @db.Uuid
   destinationId String            @db.Uuid
   amount        BigInt
-  status        TransactionStatus @default(PENDIENTE)
+  status        TransactionStatus @default(PENDING)
   createdAt     DateTime          @default(now())
   resolvedAt    DateTime?
 
@@ -51,10 +51,10 @@ model Transaction {
 }
 
 enum LedgerEntryType {
-  RESERVA
-  LIBERACION
-  DEBITO
-  CREDITO
+  RESERVE
+  RELEASE
+  DEBIT
+  CREDIT
 
   @@map("ledger_entry_type")
 }

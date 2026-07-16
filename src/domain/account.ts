@@ -1,64 +1,64 @@
-import { MontoInvalido, ReservaInsuficiente, SaldoInsuficiente } from './errors.js';
+import { InsufficientBalance, InsufficientReserve, InvalidAmount } from './errors.js';
 
-export interface Cuenta {
+export interface Account {
   readonly balance: bigint;
   readonly reserved: bigint;
 }
 
-export function saldoDisponible(cuenta: Cuenta): bigint {
-  return cuenta.balance - cuenta.reserved;
+export function availableBalance(account: Account): bigint {
+  return account.balance - account.reserved;
 }
 
-export function reservar(cuenta: Cuenta, monto: bigint): Cuenta {
-  exigirMontoPositivo(monto);
-  exigirSaldoDisponible(cuenta, monto);
+export function reserve(account: Account, amount: bigint): Account {
+  requirePositiveAmount(amount);
+  requireAvailableBalance(account, amount);
 
-  return { balance: cuenta.balance, reserved: cuenta.reserved + monto };
+  return { balance: account.balance, reserved: account.reserved + amount };
 }
 
-export function liberarReserva(cuenta: Cuenta, monto: bigint): Cuenta {
-  exigirMontoPositivo(monto);
-  exigirReservaSuficiente(cuenta, monto);
+export function releaseReserve(account: Account, amount: bigint): Account {
+  requirePositiveAmount(amount);
+  requireSufficientReserve(account, amount);
 
-  return { balance: cuenta.balance, reserved: cuenta.reserved - monto };
+  return { balance: account.balance, reserved: account.reserved - amount };
 }
 
-export function debitarDeReserva(cuenta: Cuenta, monto: bigint): Cuenta {
-  exigirMontoPositivo(monto);
-  exigirReservaSuficiente(cuenta, monto);
+export function debitFromReserve(account: Account, amount: bigint): Account {
+  requirePositiveAmount(amount);
+  requireSufficientReserve(account, amount);
 
-  return { balance: cuenta.balance - monto, reserved: cuenta.reserved - monto };
+  return { balance: account.balance - amount, reserved: account.reserved - amount };
 }
 
-export function debitarDeDisponible(cuenta: Cuenta, monto: bigint): Cuenta {
-  exigirMontoPositivo(monto);
-  exigirSaldoDisponible(cuenta, monto);
+export function debitFromAvailable(account: Account, amount: bigint): Account {
+  requirePositiveAmount(amount);
+  requireAvailableBalance(account, amount);
 
-  return { balance: cuenta.balance - monto, reserved: cuenta.reserved };
+  return { balance: account.balance - amount, reserved: account.reserved };
 }
 
-export function acreditar(cuenta: Cuenta, monto: bigint): Cuenta {
-  exigirMontoPositivo(monto);
+export function credit(account: Account, amount: bigint): Account {
+  requirePositiveAmount(amount);
 
-  return { balance: cuenta.balance + monto, reserved: cuenta.reserved };
+  return { balance: account.balance + amount, reserved: account.reserved };
 }
 
-function exigirMontoPositivo(monto: bigint): void {
-  if (monto <= 0n) {
-    throw new MontoInvalido(monto);
+function requirePositiveAmount(amount: bigint): void {
+  if (amount <= 0n) {
+    throw new InvalidAmount(amount);
   }
 }
 
-function exigirSaldoDisponible(cuenta: Cuenta, monto: bigint): void {
-  const disponible = saldoDisponible(cuenta);
+function requireAvailableBalance(account: Account, amount: bigint): void {
+  const available = availableBalance(account);
 
-  if (disponible < monto) {
-    throw new SaldoInsuficiente(disponible, monto);
+  if (available < amount) {
+    throw new InsufficientBalance(available, amount);
   }
 }
 
-function exigirReservaSuficiente(cuenta: Cuenta, monto: bigint): void {
-  if (cuenta.reserved < monto) {
-    throw new ReservaInsuficiente(cuenta.reserved, monto);
+function requireSufficientReserve(account: Account, amount: bigint): void {
+  if (account.reserved < amount) {
+    throw new InsufficientReserve(account.reserved, amount);
   }
 }

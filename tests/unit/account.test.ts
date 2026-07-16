@@ -1,170 +1,174 @@
 import { describe, expect, it } from 'vitest';
 import {
-  acreditar,
-  debitarDeDisponible,
-  debitarDeReserva,
-  liberarReserva,
-  reservar,
-  saldoDisponible,
-  type Cuenta,
+  availableBalance,
+  credit,
+  debitFromAvailable,
+  debitFromReserve,
+  releaseReserve,
+  reserve,
+  type Account,
 } from '../../src/domain/account.js';
 import {
-  MontoInvalido,
-  ReservaInsuficiente,
-  SaldoInsuficiente,
+  InsufficientBalance,
+  InsufficientReserve,
+  InvalidAmount,
 } from '../../src/domain/errors.js';
 
-const cuenta = (balance: bigint, reserved = 0n): Cuenta => ({ balance, reserved });
+const account = (balance: bigint, reserved = 0n): Account => ({ balance, reserved });
 
 const PESOS = 100n;
-const MIL = 1_000n * PESOS;
+const THOUSAND = 1_000n * PESOS;
 
-describe('saldoDisponible', () => {
-  it('descuenta lo reservado del saldo total', () => {
-    expect(saldoDisponible(cuenta(100n * MIL, 60n * MIL))).toBe(40n * MIL);
+describe('availableBalance', () => {
+  it('subtracts the reserved amount from the total balance', () => {
+    expect(availableBalance(account(100n * THOUSAND, 60n * THOUSAND))).toBe(40n * THOUSAND);
   });
 
-  it('es cero cuando todo el saldo está reservado', () => {
-    expect(saldoDisponible(cuenta(60n * MIL, 60n * MIL))).toBe(0n);
-  });
-});
-
-describe('reservar', () => {
-  it('mueve saldo a reservado sin cambiar el balance total', () => {
-    const resultado = reservar(cuenta(100n * MIL), 60n * MIL);
-
-    expect(resultado).toEqual({ balance: 100n * MIL, reserved: 60n * MIL });
-  });
-
-  it('permite reservar exactamente todo el disponible', () => {
-    const resultado = reservar(cuenta(100n * MIL, 40n * MIL), 60n * MIL);
-
-    expect(resultado.reserved).toBe(100n * MIL);
-    expect(saldoDisponible(resultado)).toBe(0n);
-  });
-
-  it('rechaza reservar más que el disponible aunque el balance alcance', () => {
-    expect(() => reservar(cuenta(100n * MIL, 60n * MIL), 50n * MIL)).toThrow(SaldoInsuficiente);
-  });
-
-  it('rechaza dos reservas que juntas superan el saldo', () => {
-    const primera = reservar(cuenta(100n * MIL), 60n * MIL);
-
-    expect(() => reservar(primera, 60n * MIL)).toThrow(SaldoInsuficiente);
-  });
-
-  it('acumula reservas sucesivas que entran en el saldo', () => {
-    const primera = reservar(cuenta(100n * MIL), 60n * MIL);
-    const segunda = reservar(primera, 40n * MIL);
-
-    expect(segunda).toEqual({ balance: 100n * MIL, reserved: 100n * MIL });
-  });
-
-  it('rechaza montos no positivos', () => {
-    expect(() => reservar(cuenta(100n * MIL), 0n)).toThrow(MontoInvalido);
-    expect(() => reservar(cuenta(100n * MIL), -1n)).toThrow(MontoInvalido);
-  });
-
-  it('no muta la cuenta original', () => {
-    const original = cuenta(100n * MIL);
-
-    reservar(original, 60n * MIL);
-
-    expect(original).toEqual({ balance: 100n * MIL, reserved: 0n });
+  it('is zero when the whole balance is reserved', () => {
+    expect(availableBalance(account(60n * THOUSAND, 60n * THOUSAND))).toBe(0n);
   });
 });
 
-describe('liberarReserva', () => {
-  it('devuelve el importe al disponible sin tocar el balance', () => {
-    const resultado = liberarReserva(cuenta(100n * MIL, 60n * MIL), 60n * MIL);
+describe('reserve', () => {
+  it('moves balance to reserved without changing the total balance', () => {
+    const result = reserve(account(100n * THOUSAND), 60n * THOUSAND);
 
-    expect(resultado).toEqual({ balance: 100n * MIL, reserved: 0n });
-    expect(saldoDisponible(resultado)).toBe(100n * MIL);
+    expect(result).toEqual({ balance: 100n * THOUSAND, reserved: 60n * THOUSAND });
   });
 
-  it('rechaza liberar más de lo reservado', () => {
-    expect(() => liberarReserva(cuenta(100n * MIL, 10n * MIL), 60n * MIL)).toThrow(
-      ReservaInsuficiente,
+  it('allows reserving exactly the whole available balance', () => {
+    const result = reserve(account(100n * THOUSAND, 40n * THOUSAND), 60n * THOUSAND);
+
+    expect(result.reserved).toBe(100n * THOUSAND);
+    expect(availableBalance(result)).toBe(0n);
+  });
+
+  it('rejects reserving more than the available balance even when the total balance suffices', () => {
+    expect(() => reserve(account(100n * THOUSAND, 60n * THOUSAND), 50n * THOUSAND)).toThrow(
+      InsufficientBalance,
+    );
+  });
+
+  it('rejects two reserves that together exceed the balance', () => {
+    const first = reserve(account(100n * THOUSAND), 60n * THOUSAND);
+
+    expect(() => reserve(first, 60n * THOUSAND)).toThrow(InsufficientBalance);
+  });
+
+  it('accumulates successive reserves that fit within the balance', () => {
+    const first = reserve(account(100n * THOUSAND), 60n * THOUSAND);
+    const second = reserve(first, 40n * THOUSAND);
+
+    expect(second).toEqual({ balance: 100n * THOUSAND, reserved: 100n * THOUSAND });
+  });
+
+  it('rejects non-positive amounts', () => {
+    expect(() => reserve(account(100n * THOUSAND), 0n)).toThrow(InvalidAmount);
+    expect(() => reserve(account(100n * THOUSAND), -1n)).toThrow(InvalidAmount);
+  });
+
+  it('does not mutate the original account', () => {
+    const original = account(100n * THOUSAND);
+
+    reserve(original, 60n * THOUSAND);
+
+    expect(original).toEqual({ balance: 100n * THOUSAND, reserved: 0n });
+  });
+});
+
+describe('releaseReserve', () => {
+  it('returns the amount to the available balance without touching the total balance', () => {
+    const result = releaseReserve(account(100n * THOUSAND, 60n * THOUSAND), 60n * THOUSAND);
+
+    expect(result).toEqual({ balance: 100n * THOUSAND, reserved: 0n });
+    expect(availableBalance(result)).toBe(100n * THOUSAND);
+  });
+
+  it('rejects releasing more than what is reserved', () => {
+    expect(() => releaseReserve(account(100n * THOUSAND, 10n * THOUSAND), 60n * THOUSAND)).toThrow(
+      InsufficientReserve,
     );
   });
 });
 
-describe('debitarDeReserva', () => {
-  it('baja balance y reservado en el mismo importe', () => {
-    const resultado = debitarDeReserva(cuenta(100n * MIL, 60n * MIL), 60n * MIL);
+describe('debitFromReserve', () => {
+  it('lowers balance and reserved by the same amount', () => {
+    const result = debitFromReserve(account(100n * THOUSAND, 60n * THOUSAND), 60n * THOUSAND);
 
-    expect(resultado).toEqual({ balance: 40n * MIL, reserved: 0n });
+    expect(result).toEqual({ balance: 40n * THOUSAND, reserved: 0n });
   });
 
-  it('deja el disponible intacto porque el importe ya estaba congelado', () => {
-    const antes = cuenta(100n * MIL, 60n * MIL);
-    const despues = debitarDeReserva(antes, 60n * MIL);
+  it('leaves the available balance intact because the amount was already frozen', () => {
+    const before = account(100n * THOUSAND, 60n * THOUSAND);
+    const after = debitFromReserve(before, 60n * THOUSAND);
 
-    expect(saldoDisponible(despues)).toBe(saldoDisponible(antes));
+    expect(availableBalance(after)).toBe(availableBalance(before));
   });
 
-  it('rechaza debitar un importe que no estaba reservado', () => {
-    expect(() => debitarDeReserva(cuenta(100n * MIL), 60n * MIL)).toThrow(ReservaInsuficiente);
-  });
-});
-
-describe('debitarDeDisponible', () => {
-  it('baja el balance dejando el reservado intacto', () => {
-    const resultado = debitarDeDisponible(cuenta(100n * MIL, 20n * MIL), 30n * MIL);
-
-    expect(resultado).toEqual({ balance: 70n * MIL, reserved: 20n * MIL });
-  });
-
-  it('nunca deja el disponible en negativo', () => {
-    expect(() => debitarDeDisponible(cuenta(100n * MIL, 80n * MIL), 30n * MIL)).toThrow(
-      SaldoInsuficiente,
+  it('rejects debiting an amount that was not reserved', () => {
+    expect(() => debitFromReserve(account(100n * THOUSAND), 60n * THOUSAND)).toThrow(
+      InsufficientReserve,
     );
   });
 });
 
-describe('acreditar', () => {
-  it('suma al balance sin tocar el reservado', () => {
-    expect(acreditar(cuenta(10n * MIL, 5n * MIL), 30n * MIL)).toEqual({
-      balance: 40n * MIL,
-      reserved: 5n * MIL,
+describe('debitFromAvailable', () => {
+  it('lowers the balance leaving the reserved amount intact', () => {
+    const result = debitFromAvailable(account(100n * THOUSAND, 20n * THOUSAND), 30n * THOUSAND);
+
+    expect(result).toEqual({ balance: 70n * THOUSAND, reserved: 20n * THOUSAND });
+  });
+
+  it('never leaves the available balance negative', () => {
+    expect(() => debitFromAvailable(account(100n * THOUSAND, 80n * THOUSAND), 30n * THOUSAND)).toThrow(
+      InsufficientBalance,
+    );
+  });
+});
+
+describe('credit', () => {
+  it('adds to the balance without touching the reserved amount', () => {
+    expect(credit(account(10n * THOUSAND, 5n * THOUSAND), 30n * THOUSAND)).toEqual({
+      balance: 40n * THOUSAND,
+      reserved: 5n * THOUSAND,
     });
   });
 });
 
-describe('invariante balance >= reserved >= 0', () => {
-  const operaciones = [
-    { nombre: 'reservar', aplicar: (c: Cuenta) => reservar(c, 25n * MIL) },
-    { nombre: 'liberarReserva', aplicar: (c: Cuenta) => liberarReserva(c, 10n * MIL) },
-    { nombre: 'debitarDeReserva', aplicar: (c: Cuenta) => debitarDeReserva(c, 10n * MIL) },
-    { nombre: 'debitarDeDisponible', aplicar: (c: Cuenta) => debitarDeDisponible(c, 10n * MIL) },
-    { nombre: 'acreditar', aplicar: (c: Cuenta) => acreditar(c, 10n * MIL) },
+describe('invariant balance >= reserved >= 0', () => {
+  const operations = [
+    { name: 'reserve', apply: (a: Account) => reserve(a, 25n * THOUSAND) },
+    { name: 'releaseReserve', apply: (a: Account) => releaseReserve(a, 10n * THOUSAND) },
+    { name: 'debitFromReserve', apply: (a: Account) => debitFromReserve(a, 10n * THOUSAND) },
+    { name: 'debitFromAvailable', apply: (a: Account) => debitFromAvailable(a, 10n * THOUSAND) },
+    { name: 'credit', apply: (a: Account) => credit(a, 10n * THOUSAND) },
   ];
 
-  for (const { nombre, aplicar } of operaciones) {
-    it(`se mantiene después de ${nombre}`, () => {
-      const resultado = aplicar(cuenta(100n * MIL, 30n * MIL));
+  for (const { name, apply } of operations) {
+    it(`holds after ${name}`, () => {
+      const result = apply(account(100n * THOUSAND, 30n * THOUSAND));
 
-      expect(resultado.reserved >= 0n).toBe(true);
-      expect(resultado.balance >= resultado.reserved).toBe(true);
+      expect(result.reserved >= 0n).toBe(true);
+      expect(result.balance >= result.reserved).toBe(true);
     });
   }
 });
 
-describe('ciclo completo de una transacción pendiente', () => {
-  it('reservar y luego aprobar equivale a debitar del disponible', () => {
-    const inicial = cuenta(100n * MIL);
-    const monto = 60n * MIL;
+describe('full lifecycle of a pending transaction', () => {
+  it('reserving and then approving equals debiting from the available balance', () => {
+    const initial = account(100n * THOUSAND);
+    const amount = 60n * THOUSAND;
 
-    const aprobada = debitarDeReserva(reservar(inicial, monto), monto);
-    const directa = debitarDeDisponible(inicial, monto);
+    const approved = debitFromReserve(reserve(initial, amount), amount);
+    const direct = debitFromAvailable(initial, amount);
 
-    expect(aprobada).toEqual(directa);
+    expect(approved).toEqual(direct);
   });
 
-  it('reservar y luego rechazar devuelve la cuenta a su estado inicial', () => {
-    const inicial = cuenta(100n * MIL, 5n * MIL);
-    const monto = 60n * MIL;
+  it('reserving and then rejecting returns the account to its initial state', () => {
+    const initial = account(100n * THOUSAND, 5n * THOUSAND);
+    const amount = 60n * THOUSAND;
 
-    expect(liberarReserva(reservar(inicial, monto), monto)).toEqual(inicial);
+    expect(releaseReserve(reserve(initial, amount), amount)).toEqual(initial);
   });
 });

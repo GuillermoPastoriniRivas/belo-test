@@ -1,31 +1,31 @@
 import { Router } from 'express';
-import { cuerpoNuevoUsuario, parametroUserId } from '../http/schemas.js';
-import { serializarUsuario } from '../http/serializers.js';
-import type { ServicioDeUsuarios } from '../services/user.service.js';
+import { newUserBody, userIdParam } from '../http/schemas.js';
+import { serializeUser } from '../http/serializers.js';
+import type { UserService } from '../services/user.service.js';
 
-export function crearRouterDeUsuarios(servicio: ServicioDeUsuarios): Router {
+export function createUsersRouter(service: UserService): Router {
   const router = Router();
 
   router.post('/', async (req, res) => {
-    const { nombre, email, saldoInicial } = cuerpoNuevoUsuario.parse(req.body);
+    const { name, email, initialBalance } = newUserBody.parse(req.body);
 
-    const usuario = await servicio.crear({ nombre, email, saldoInicial });
+    const user = await service.create({ name, email, initialBalance });
 
-    res.status(201).json(serializarUsuario(usuario));
+    res.status(201).json(serializeUser(user));
   });
 
   router.get('/', async (_req, res) => {
-    const usuarios = await servicio.listar();
+    const users = await service.list();
 
-    res.json({ total: usuarios.length, usuarios: usuarios.map(serializarUsuario) });
+    res.json({ total: users.length, users: users.map(serializeUser) });
   });
 
   router.get('/:id', async (req, res) => {
-    const { id } = parametroUserId.parse(req.params);
+    const { id } = userIdParam.parse(req.params);
 
-    const usuario = await servicio.obtener(id);
+    const user = await service.get(id);
 
-    res.json(serializarUsuario(usuario));
+    res.json(serializeUser(user));
   });
 
   return router;

@@ -1,41 +1,41 @@
-export const CENTAVOS_POR_PESO = 100n;
+export const CENTS_PER_PESO = 100n;
 
-const IMPORTE_EN_PESOS = /^-?\d{1,15}(\.\d{1,2})?$/;
+const PESO_AMOUNT = /^-?\d{1,15}(\.\d{1,2})?$/;
 
-export class ImporteInvalido extends Error {
-  constructor(valor: unknown) {
-    super(`Importe inválido: ${String(valor)}. Se esperan pesos con hasta 2 decimales.`);
-    this.name = 'ImporteInvalido';
+export class InvalidMoneyAmount extends Error {
+  constructor(value: unknown) {
+    super(`Invalid amount: ${String(value)}. Expected pesos with up to 2 decimals.`);
+    this.name = 'InvalidMoneyAmount';
   }
 }
 
-export function pesosACentavos(pesos: string | number): bigint {
+export function pesosToCents(pesos: string | number): bigint {
   if (typeof pesos === 'number' && !Number.isFinite(pesos)) {
-    throw new ImporteInvalido(pesos);
+    throw new InvalidMoneyAmount(pesos);
   }
 
-  const texto = typeof pesos === 'number' ? pesos.toFixed(2) : pesos.trim();
+  const text = typeof pesos === 'number' ? pesos.toFixed(2) : pesos.trim();
 
-  if (!IMPORTE_EN_PESOS.test(texto)) {
-    throw new ImporteInvalido(pesos);
+  if (!PESO_AMOUNT.test(text)) {
+    throw new InvalidMoneyAmount(pesos);
   }
 
-  const esNegativo = texto.startsWith('-');
-  const sinSigno = esNegativo ? texto.slice(1) : texto;
-  const [parteEntera = '0', parteDecimal = ''] = sinSigno.split('.');
+  const isNegative = text.startsWith('-');
+  const unsigned = isNegative ? text.slice(1) : text;
+  const [integerPart = '0', decimalPart = ''] = unsigned.split('.');
 
-  const centavos =
-    BigInt(parteEntera) * CENTAVOS_POR_PESO + BigInt(parteDecimal.padEnd(2, '0'));
+  const cents =
+    BigInt(integerPart) * CENTS_PER_PESO + BigInt(decimalPart.padEnd(2, '0'));
 
-  return esNegativo ? -centavos : centavos;
+  return isNegative ? -cents : cents;
 }
 
-export function centavosAPesos(centavos: bigint): string {
-  const esNegativo = centavos < 0n;
-  const valorAbsoluto = esNegativo ? -centavos : centavos;
+export function centsToPesos(cents: bigint): string {
+  const isNegative = cents < 0n;
+  const absoluteValue = isNegative ? -cents : cents;
 
-  const parteEntera = valorAbsoluto / CENTAVOS_POR_PESO;
-  const parteDecimal = valorAbsoluto % CENTAVOS_POR_PESO;
+  const integerPart = absoluteValue / CENTS_PER_PESO;
+  const decimalPart = absoluteValue % CENTS_PER_PESO;
 
-  return `${esNegativo ? '-' : ''}${parteEntera}.${parteDecimal.toString().padStart(2, '0')}`;
+  return `${isNegative ? '-' : ''}${integerPart}.${decimalPart.toString().padStart(2, '0')}`;
 }

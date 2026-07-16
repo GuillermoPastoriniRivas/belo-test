@@ -1,38 +1,38 @@
-import type { Cuenta } from './account.js';
-import type { EstadoTransaccion } from './transaction-rules.js';
+import type { Account } from './account.js';
+import type { TransactionStatus } from './transaction-rules.js';
 
-export type TipoDeAsiento = 'RESERVA' | 'LIBERACION' | 'DEBITO' | 'CREDITO';
+export type LedgerEntryType = 'RESERVE' | 'RELEASE' | 'DEBIT' | 'CREDIT';
 
-export interface Usuario extends Cuenta {
+export interface User extends Account {
   readonly id: string;
-  readonly nombre: string;
+  readonly name: string;
   readonly email: string;
   readonly balance: bigint;
   readonly reserved: bigint;
-  readonly creadoEn: Date;
+  readonly createdAt: Date;
 }
 
-export interface Transaccion {
+export interface Transaction {
   readonly id: string;
-  readonly origenId: string;
-  readonly destinoId: string;
-  readonly monto: bigint;
-  readonly estado: EstadoTransaccion;
-  readonly fecha: Date;
-  readonly resueltaEn: Date | null;
+  readonly originId: string;
+  readonly destinationId: string;
+  readonly amount: bigint;
+  readonly status: TransactionStatus;
+  readonly createdAt: Date;
+  readonly resolvedAt: Date | null;
 }
 
-export interface AsientoDeLibro {
+export interface LedgerEntry {
   readonly id: string;
-  readonly transaccionId: string;
-  readonly usuarioId: string;
-  readonly tipo: TipoDeAsiento;
-  readonly monto: bigint;
-  readonly saldoResultante: bigint;
-  readonly saldoReservadoResultante: bigint;
-  readonly fecha: Date;
+  readonly transactionId: string;
+  readonly userId: string;
+  readonly type: LedgerEntryType;
+  readonly amount: bigint;
+  readonly balanceAfter: bigint;
+  readonly reservedAfter: bigint;
+  readonly createdAt: Date;
 }
 
-export interface TransaccionConMovimientos extends Transaccion {
-  readonly movimientos: readonly AsientoDeLibro[];
+export interface TransactionWithEntries extends Transaction {
+  readonly entries: readonly LedgerEntry[];
 }

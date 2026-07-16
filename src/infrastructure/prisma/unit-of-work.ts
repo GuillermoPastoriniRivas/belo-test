@@ -1,42 +1,42 @@
-import { ErrorDeDominio, InvarianteViolada } from '../../domain/errors.js';
+import { DomainError, InvariantViolated } from '../../domain/errors.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { PrismaClient } from '../../generated/prisma/client.js';
-import type { Repositorios, UnidadDeTrabajo } from '../../ports/repositories.js';
-import { crearRepositorios } from './repositories.js';
+import type { Repositories, UnitOfWork } from '../../ports/repositories.js';
+import { createRepositories } from './repositories.js';
 
-const OPCIONES_DE_TRANSACCION = {
+const TRANSACTION_OPTIONS = {
   isolationLevel: 'ReadCommitted',
   timeout: 15_000,
   maxWait: 10_000,
 } as const;
 
-const CODIGO_CHECK_CONSTRAINT_VIOLADA = '23514';
+const CHECK_CONSTRAINT_VIOLATION_CODE = '23514';
 
-function traducirError(error: unknown): unknown {
-  if (error instanceof ErrorDeDominio) {
+function translateError(error: unknown): unknown {
+  if (error instanceof DomainError) {
     return error;
   }
 
   if (
     error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.meta?.['code'] === CODIGO_CHECK_CONSTRAINT_VIOLADA
+    error.meta?.['code'] === CHECK_CONSTRAINT_VIOLATION_CODE
   ) {
-    return new InvarianteViolada();
+    return new InvariantViolated();
   }
 
   return error;
 }
 
-export function crearUnidadDeTrabajo(prisma: PrismaClient): UnidadDeTrabajo {
+export function createUnitOfWork(prisma: PrismaClient): UnitOfWork {
   return {
-    async ejecutar<T>(trabajo: (repositorios: Repositorios) => Promise<T>): Promise<T> {
+    async run<T>(work: (repositories: Repositories) => Promise<T>): Promise<T> {
       try {
         return await prisma.$transaction(
-          (cliente) => trabajo(crearRepositorios(cliente)),
-          OPCIONES_DE_TRANSACCION,
+          (client) => work(createRepositories(client)),
+          TRANSACTION_OPTIONS,
         );
       } catch (error) {
-        throw traducirError(error);
+        throw translateError(error);
       }
     },
   };

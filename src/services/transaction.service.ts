@@ -1,244 +1,242 @@
 import {
-  acreditar,
-  debitarDeDisponible,
-  debitarDeReserva,
-  liberarReserva,
-  reservar,
-  type Cuenta,
+  credit,
+  debitFromAvailable,
+  debitFromReserve,
+  releaseReserve,
+  reserve,
+  type Account,
 } from '../domain/account.js';
 import type {
-  TipoDeAsiento,
-  Transaccion,
-  TransaccionConMovimientos,
-  Usuario,
+  LedgerEntryType,
+  Transaction,
+  TransactionWithEntries,
+  User,
 } from '../domain/entities.js';
 import {
-  OrigenIgualADestino,
-  TransaccionNoEncontrada,
-  UsuarioNoEncontrado,
+  OriginEqualsDestination,
+  TransactionNotFound,
+  UserNotFound,
 } from '../domain/errors.js';
 import {
-  estadoInicialSegunMonto,
-  exigirTransaccionPendiente,
+  initialStatusForAmount,
+  requirePendingTransaction,
 } from '../domain/transaction-rules.js';
 import type {
-  NuevoAsiento,
-  OrdenPorFecha,
-  Repositorios,
-  UnidadDeTrabajo,
+  DateOrder,
+  NewLedgerEntry,
+  Repositories,
+  UnitOfWork,
 } from '../ports/repositories.js';
 
-export interface EntradaNuevaTransaccion {
-  origenId: string;
-  destinoId: string;
-  monto: bigint;
+export interface NewTransactionInput {
+  originId: string;
+  destinationId: string;
+  amount: bigint;
 }
 
-export interface ServicioDeTransacciones {
-  crear(entrada: EntradaNuevaTransaccion): Promise<Transaccion>;
-  aprobar(transaccionId: string): Promise<Transaccion>;
-  rechazar(transaccionId: string): Promise<Transaccion>;
-  listarPorUsuario(usuarioId: string, orden: OrdenPorFecha): Promise<Transaccion[]>;
-  obtenerConMovimientos(transaccionId: string): Promise<TransaccionConMovimientos>;
+export interface TransactionService {
+  create(input: NewTransactionInput): Promise<Transaction>;
+  approve(transactionId: string): Promise<Transaction>;
+  reject(transactionId: string): Promise<Transaction>;
+  listByUser(userId: string, order: DateOrder): Promise<Transaction[]>;
+  getWithEntries(transactionId: string): Promise<TransactionWithEntries>;
 }
 
-export function crearServicioDeTransacciones(
-  unidadDeTrabajo: UnidadDeTrabajo,
-): ServicioDeTransacciones {
+export function createTransactionService(unitOfWork: UnitOfWork): TransactionService {
   return {
-    async crear(entrada: EntradaNuevaTransaccion): Promise<Transaccion> {
-      const { origenId, destinoId, monto } = entrada;
+    async create(input: NewTransactionInput): Promise<Transaction> {
+      const { originId, destinationId, amount } = input;
 
-      if (origenId === destinoId) {
-        throw new OrigenIgualADestino(origenId);
+      if (originId === destinationId) {
+        throw new OriginEqualsDestination(originId);
       }
 
-      return unidadDeTrabajo.ejecutar(async (repositorios) => {
-        const usuarios = await repositorios.usuarios.obtenerParaActualizar([origenId, destinoId]);
-        const origen = exigirUsuario(usuarios, origenId);
-        const destino = exigirUsuario(usuarios, destinoId);
-        const ahora = new Date();
+      return unitOfWork.run(async (repositories) => {
+        const users = await repositories.users.getForUpdate([originId, destinationId]);
+        const origin = requireUser(users, originId);
+        const destination = requireUser(users, destinationId);
+        const now = new Date();
 
-        if (estadoInicialSegunMonto(monto) === 'PENDIENTE') {
-          const origenReservado = reservar(origen, monto);
+        if (initialStatusForAmount(amount) === 'PENDING') {
+          const reservedOrigin = reserve(origin, amount);
 
-          const transaccion = await repositorios.transacciones.crear({
-            origenId,
-            destinoId,
-            monto,
-            estado: 'PENDIENTE',
-            fecha: ahora,
-            resueltaEn: null,
+          const transaction = await repositories.transactions.create({
+            originId,
+            destinationId,
+            amount,
+            status: 'PENDING',
+            createdAt: now,
+            resolvedAt: null,
           });
 
-          await repositorios.usuarios.actualizarCuenta(origenId, origenReservado);
-          await repositorios.libroMayor.registrar([
-            asiento(transaccion.id, origenId, 'RESERVA', monto, origenReservado),
+          await repositories.users.updateAccount(originId, reservedOrigin);
+          await repositories.ledger.record([
+            entry(transaction.id, originId, 'RESERVE', amount, reservedOrigin),
           ]);
 
-          return transaccion;
+          return transaction;
         }
 
-        const origenDebitado = debitarDeDisponible(origen, monto);
-        const destinoAcreditado = acreditar(destino, monto);
+        const debitedOrigin = debitFromAvailable(origin, amount);
+        const creditedDestination = credit(destination, amount);
 
-        const transaccion = await repositorios.transacciones.crear({
-          origenId,
-          destinoId,
-          monto,
-          estado: 'CONFIRMADA',
-          fecha: ahora,
-          resueltaEn: ahora,
+        const transaction = await repositories.transactions.create({
+          originId,
+          destinationId,
+          amount,
+          status: 'CONFIRMED',
+          createdAt: now,
+          resolvedAt: now,
         });
 
-        await liquidar(repositorios, transaccion.id, origenId, destinoId, monto, {
-          origen: origenDebitado,
-          destino: destinoAcreditado,
+        await settle(repositories, transaction.id, originId, destinationId, amount, {
+          origin: debitedOrigin,
+          destination: creditedDestination,
         });
 
-        return transaccion;
+        return transaction;
       });
     },
 
-    async aprobar(transaccionId: string): Promise<Transaccion> {
-      return unidadDeTrabajo.ejecutar(async (repositorios) => {
-        const transaccion = await exigirTransaccion(repositorios, transaccionId);
-        exigirTransaccionPendiente(transaccionId, transaccion.estado);
+    async approve(transactionId: string): Promise<Transaction> {
+      return unitOfWork.run(async (repositories) => {
+        const transaction = await requireTransaction(repositories, transactionId);
+        requirePendingTransaction(transactionId, transaction.status);
 
-        const usuarios = await repositorios.usuarios.obtenerParaActualizar([
-          transaccion.origenId,
-          transaccion.destinoId,
+        const users = await repositories.users.getForUpdate([
+          transaction.originId,
+          transaction.destinationId,
         ]);
-        const origen = exigirUsuario(usuarios, transaccion.origenId);
-        const destino = exigirUsuario(usuarios, transaccion.destinoId);
+        const origin = requireUser(users, transaction.originId);
+        const destination = requireUser(users, transaction.destinationId);
 
-        const origenDebitado = debitarDeReserva(origen, transaccion.monto);
-        const destinoAcreditado = acreditar(destino, transaccion.monto);
+        const debitedOrigin = debitFromReserve(origin, transaction.amount);
+        const creditedDestination = credit(destination, transaction.amount);
 
-        await liquidar(
-          repositorios,
-          transaccion.id,
-          transaccion.origenId,
-          transaccion.destinoId,
-          transaccion.monto,
-          { origen: origenDebitado, destino: destinoAcreditado },
+        await settle(
+          repositories,
+          transaction.id,
+          transaction.originId,
+          transaction.destinationId,
+          transaction.amount,
+          { origin: debitedOrigin, destination: creditedDestination },
         );
 
-        return repositorios.transacciones.registrarResolucion(
-          transaccionId,
-          'CONFIRMADA',
+        return repositories.transactions.recordResolution(
+          transactionId,
+          'CONFIRMED',
           new Date(),
         );
       });
     },
 
-    async rechazar(transaccionId: string): Promise<Transaccion> {
-      return unidadDeTrabajo.ejecutar(async (repositorios) => {
-        const transaccion = await exigirTransaccion(repositorios, transaccionId);
-        exigirTransaccionPendiente(transaccionId, transaccion.estado);
+    async reject(transactionId: string): Promise<Transaction> {
+      return unitOfWork.run(async (repositories) => {
+        const transaction = await requireTransaction(repositories, transactionId);
+        requirePendingTransaction(transactionId, transaction.status);
 
-        const usuarios = await repositorios.usuarios.obtenerParaActualizar([transaccion.origenId]);
-        const origen = exigirUsuario(usuarios, transaccion.origenId);
+        const users = await repositories.users.getForUpdate([transaction.originId]);
+        const origin = requireUser(users, transaction.originId);
 
-        const origenLiberado = liberarReserva(origen, transaccion.monto);
+        const releasedOrigin = releaseReserve(origin, transaction.amount);
 
-        await repositorios.usuarios.actualizarCuenta(transaccion.origenId, origenLiberado);
-        await repositorios.libroMayor.registrar([
-          asiento(
-            transaccion.id,
-            transaccion.origenId,
-            'LIBERACION',
-            transaccion.monto,
-            origenLiberado,
+        await repositories.users.updateAccount(transaction.originId, releasedOrigin);
+        await repositories.ledger.record([
+          entry(
+            transaction.id,
+            transaction.originId,
+            'RELEASE',
+            transaction.amount,
+            releasedOrigin,
           ),
         ]);
 
-        return repositorios.transacciones.registrarResolucion(
-          transaccionId,
-          'RECHAZADA',
+        return repositories.transactions.recordResolution(
+          transactionId,
+          'REJECTED',
           new Date(),
         );
       });
     },
 
-    async listarPorUsuario(usuarioId: string, orden: OrdenPorFecha): Promise<Transaccion[]> {
-      return unidadDeTrabajo.ejecutar(async (repositorios) => {
-        const usuario = await repositorios.usuarios.buscarPorId(usuarioId);
+    async listByUser(userId: string, order: DateOrder): Promise<Transaction[]> {
+      return unitOfWork.run(async (repositories) => {
+        const user = await repositories.users.findById(userId);
 
-        if (!usuario) {
-          throw new UsuarioNoEncontrado(usuarioId);
+        if (!user) {
+          throw new UserNotFound(userId);
         }
 
-        return repositorios.transacciones.listarPorUsuario(usuarioId, orden);
+        return repositories.transactions.listByUser(userId, order);
       });
     },
 
-    async obtenerConMovimientos(transaccionId: string): Promise<TransaccionConMovimientos> {
-      return unidadDeTrabajo.ejecutar(async (repositorios) => {
-        const transaccion = await repositorios.transacciones.buscarConMovimientos(transaccionId);
+    async getWithEntries(transactionId: string): Promise<TransactionWithEntries> {
+      return unitOfWork.run(async (repositories) => {
+        const transaction = await repositories.transactions.findWithEntries(transactionId);
 
-        if (!transaccion) {
-          throw new TransaccionNoEncontrada(transaccionId);
+        if (!transaction) {
+          throw new TransactionNotFound(transactionId);
         }
 
-        return transaccion;
+        return transaction;
       });
     },
   };
 }
 
-async function liquidar(
-  repositorios: Repositorios,
-  transaccionId: string,
-  origenId: string,
-  destinoId: string,
-  monto: bigint,
-  cuentas: { origen: Cuenta; destino: Cuenta },
+async function settle(
+  repositories: Repositories,
+  transactionId: string,
+  originId: string,
+  destinationId: string,
+  amount: bigint,
+  accounts: { origin: Account; destination: Account },
 ): Promise<void> {
-  await repositorios.usuarios.actualizarCuenta(origenId, cuentas.origen);
-  await repositorios.usuarios.actualizarCuenta(destinoId, cuentas.destino);
-  await repositorios.libroMayor.registrar([
-    asiento(transaccionId, origenId, 'DEBITO', monto, cuentas.origen),
-    asiento(transaccionId, destinoId, 'CREDITO', monto, cuentas.destino),
+  await repositories.users.updateAccount(originId, accounts.origin);
+  await repositories.users.updateAccount(destinationId, accounts.destination);
+  await repositories.ledger.record([
+    entry(transactionId, originId, 'DEBIT', amount, accounts.origin),
+    entry(transactionId, destinationId, 'CREDIT', amount, accounts.destination),
   ]);
 }
 
-async function exigirTransaccion(
-  repositorios: Repositorios,
-  transaccionId: string,
-): Promise<Transaccion> {
-  const transaccion = await repositorios.transacciones.obtenerParaActualizar(transaccionId);
+async function requireTransaction(
+  repositories: Repositories,
+  transactionId: string,
+): Promise<Transaction> {
+  const transaction = await repositories.transactions.getForUpdate(transactionId);
 
-  if (!transaccion) {
-    throw new TransaccionNoEncontrada(transaccionId);
+  if (!transaction) {
+    throw new TransactionNotFound(transactionId);
   }
 
-  return transaccion;
+  return transaction;
 }
 
-function exigirUsuario(usuarios: Map<string, Usuario>, usuarioId: string): Usuario {
-  const usuario = usuarios.get(usuarioId);
+function requireUser(users: Map<string, User>, userId: string): User {
+  const user = users.get(userId);
 
-  if (!usuario) {
-    throw new UsuarioNoEncontrado(usuarioId);
+  if (!user) {
+    throw new UserNotFound(userId);
   }
 
-  return usuario;
+  return user;
 }
 
-function asiento(
-  transaccionId: string,
-  usuarioId: string,
-  tipo: TipoDeAsiento,
-  monto: bigint,
-  cuentaResultante: Cuenta,
-): NuevoAsiento {
+function entry(
+  transactionId: string,
+  userId: string,
+  type: LedgerEntryType,
+  amount: bigint,
+  resultingAccount: Account,
+): NewLedgerEntry {
   return {
-    transaccionId,
-    usuarioId,
-    tipo,
-    monto,
-    saldoResultante: cuentaResultante.balance,
-    saldoReservadoResultante: cuentaResultante.reserved,
+    transactionId,
+    userId,
+    type,
+    amount,
+    balanceAfter: resultingAccount.balance,
+    reservedAfter: resultingAccount.reserved,
   };
 }

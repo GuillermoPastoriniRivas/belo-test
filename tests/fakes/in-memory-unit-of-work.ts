@@ -1,257 +1,257 @@
 import { randomUUID } from 'node:crypto';
-import type { Cuenta } from '../../src/domain/account.js';
+import type { Account } from '../../src/domain/account.js';
 import type {
-  AsientoDeLibro,
-  Transaccion,
-  TransaccionConMovimientos,
-  Usuario,
+  LedgerEntry,
+  Transaction,
+  TransactionWithEntries,
+  User,
 } from '../../src/domain/entities.js';
-import { EmailYaRegistrado } from '../../src/domain/errors.js';
-import type { EstadoTransaccion } from '../../src/domain/transaction-rules.js';
+import { EmailAlreadyRegistered } from '../../src/domain/errors.js';
+import type { TransactionStatus } from '../../src/domain/transaction-rules.js';
 import type {
-  NuevaTransaccion,
-  NuevoAsiento,
-  NuevoUsuario,
-  OrdenPorFecha,
-  Repositorios,
-  UnidadDeTrabajo,
+  DateOrder,
+  NewLedgerEntry,
+  NewTransaction,
+  NewUser,
+  Repositories,
+  UnitOfWork,
 } from '../../src/ports/repositories.js';
 
-interface Almacen {
-  usuarios: Map<string, Usuario>;
-  transacciones: Map<string, Transaccion>;
-  asientos: AsientoDeLibro[];
+interface Store {
+  users: Map<string, User>;
+  transactions: Map<string, Transaction>;
+  entries: LedgerEntry[];
 }
 
-export interface UnidadDeTrabajoEnMemoria extends UnidadDeTrabajo {
-  sembrarUsuario(nombre: string, email: string, balance: bigint, reserved?: bigint): Usuario;
-  usuario(usuarioId: string): Usuario;
-  asientos(): AsientoDeLibro[];
-  fallarAlRegistrarAsientos(activo: boolean): void;
+export interface InMemoryUnitOfWork extends UnitOfWork {
+  seedUser(name: string, email: string, balance: bigint, reserved?: bigint): User;
+  user(userId: string): User;
+  entries(): LedgerEntry[];
+  failOnRecordEntries(active: boolean): void;
 }
 
-export class FalloDeInfraestructura extends Error {
+export class InfrastructureFailure extends Error {
   constructor() {
-    super('fallo simulado del almacenamiento');
-    this.name = 'FalloDeInfraestructura';
+    super('simulated storage failure');
+    this.name = 'InfrastructureFailure';
   }
 }
 
-function clonar(almacen: Almacen): Almacen {
+function clone(store: Store): Store {
   return {
-    usuarios: new Map(almacen.usuarios),
-    transacciones: new Map(almacen.transacciones),
-    asientos: [...almacen.asientos],
+    users: new Map(store.users),
+    transactions: new Map(store.transactions),
+    entries: [...store.entries],
   };
 }
 
-export function crearUnidadDeTrabajoEnMemoria(): UnidadDeTrabajoEnMemoria {
-  let almacen: Almacen = { usuarios: new Map(), transacciones: new Map(), asientos: [] };
-  let debeFallarAlRegistrarAsientos = false;
-  let reloj = new Date('2026-01-01T00:00:00.000Z').getTime();
+export function createInMemoryUnitOfWork(): InMemoryUnitOfWork {
+  let store: Store = { users: new Map(), transactions: new Map(), entries: [] };
+  let shouldFailOnRecordEntries = false;
+  let clock = new Date('2026-01-01T00:00:00.000Z').getTime();
 
-  const proximaFecha = (): Date => new Date((reloj += 1000));
+  const nextDate = (): Date => new Date((clock += 1000));
 
-  const repositorios: Repositorios = {
-    usuarios: {
-      async crear(usuario: NuevoUsuario): Promise<Usuario> {
-        for (const existente of almacen.usuarios.values()) {
-          if (existente.email === usuario.email) {
-            throw new EmailYaRegistrado(usuario.email);
+  const repositories: Repositories = {
+    users: {
+      async create(user: NewUser): Promise<User> {
+        for (const existing of store.users.values()) {
+          if (existing.email === user.email) {
+            throw new EmailAlreadyRegistered(user.email);
           }
         }
 
-        const creado: Usuario = {
+        const created: User = {
           id: randomUUID(),
-          nombre: usuario.nombre,
-          email: usuario.email,
-          balance: usuario.saldoInicial,
+          name: user.name,
+          email: user.email,
+          balance: user.initialBalance,
           reserved: 0n,
-          creadoEn: proximaFecha(),
+          createdAt: nextDate(),
         };
 
-        almacen.usuarios.set(creado.id, creado);
+        store.users.set(created.id, created);
 
-        return creado;
+        return created;
       },
 
-      async listar(): Promise<Usuario[]> {
-        return [...almacen.usuarios.values()];
+      async list(): Promise<User[]> {
+        return [...store.users.values()];
       },
 
-      async buscarPorId(usuarioId: string): Promise<Usuario | null> {
-        return almacen.usuarios.get(usuarioId) ?? null;
+      async findById(userId: string): Promise<User | null> {
+        return store.users.get(userId) ?? null;
       },
 
-      async obtenerParaActualizar(usuarioIds: string[]): Promise<Map<string, Usuario>> {
-        const encontrados = new Map<string, Usuario>();
+      async getForUpdate(userIds: string[]): Promise<Map<string, User>> {
+        const found = new Map<string, User>();
 
-        for (const usuarioId of [...new Set(usuarioIds)].sort()) {
-          const usuario = almacen.usuarios.get(usuarioId);
+        for (const userId of [...new Set(userIds)].sort()) {
+          const user = store.users.get(userId);
 
-          if (usuario) {
-            encontrados.set(usuarioId, usuario);
+          if (user) {
+            found.set(userId, user);
           }
         }
 
-        return encontrados;
+        return found;
       },
 
-      async actualizarCuenta(usuarioId: string, cuenta: Cuenta): Promise<void> {
-        const usuario = almacen.usuarios.get(usuarioId);
+      async updateAccount(userId: string, account: Account): Promise<void> {
+        const user = store.users.get(userId);
 
-        if (!usuario) {
-          throw new FalloDeInfraestructura();
+        if (!user) {
+          throw new InfrastructureFailure();
         }
 
-        almacen.usuarios.set(usuarioId, {
-          ...usuario,
-          balance: cuenta.balance,
-          reserved: cuenta.reserved,
+        store.users.set(userId, {
+          ...user,
+          balance: account.balance,
+          reserved: account.reserved,
         });
       },
     },
 
-    transacciones: {
-      async crear(transaccion: NuevaTransaccion): Promise<Transaccion> {
-        const creada: Transaccion = {
+    transactions: {
+      async create(transaction: NewTransaction): Promise<Transaction> {
+        const created: Transaction = {
           id: randomUUID(),
-          origenId: transaccion.origenId,
-          destinoId: transaccion.destinoId,
-          monto: transaccion.monto,
-          estado: transaccion.estado,
-          fecha: transaccion.fecha,
-          resueltaEn: transaccion.resueltaEn,
+          originId: transaction.originId,
+          destinationId: transaction.destinationId,
+          amount: transaction.amount,
+          status: transaction.status,
+          createdAt: transaction.createdAt,
+          resolvedAt: transaction.resolvedAt,
         };
 
-        almacen.transacciones.set(creada.id, creada);
+        store.transactions.set(created.id, created);
 
-        return creada;
+        return created;
       },
 
-      async obtenerParaActualizar(transaccionId: string): Promise<Transaccion | null> {
-        return almacen.transacciones.get(transaccionId) ?? null;
+      async getForUpdate(transactionId: string): Promise<Transaction | null> {
+        return store.transactions.get(transactionId) ?? null;
       },
 
-      async buscarConMovimientos(
-        transaccionId: string,
-      ): Promise<TransaccionConMovimientos | null> {
-        const transaccion = almacen.transacciones.get(transaccionId);
+      async findWithEntries(
+        transactionId: string,
+      ): Promise<TransactionWithEntries | null> {
+        const transaction = store.transactions.get(transactionId);
 
-        if (!transaccion) {
+        if (!transaction) {
           return null;
         }
 
         return {
-          ...transaccion,
-          movimientos: almacen.asientos.filter((a) => a.transaccionId === transaccionId),
+          ...transaction,
+          entries: store.entries.filter((e) => e.transactionId === transactionId),
         };
       },
 
-      async listarPorUsuario(usuarioId: string, orden: OrdenPorFecha): Promise<Transaccion[]> {
-        const propias = [...almacen.transacciones.values()]
-          .map((transaccion, posicion) => ({ transaccion, posicion }))
+      async listByUser(userId: string, order: DateOrder): Promise<Transaction[]> {
+        const own = [...store.transactions.values()]
+          .map((transaction, position) => ({ transaction, position }))
           .filter(
-            ({ transaccion }) =>
-              transaccion.origenId === usuarioId || transaccion.destinoId === usuarioId,
+            ({ transaction }) =>
+              transaction.originId === userId || transaction.destinationId === userId,
           );
 
-        const signo = orden === 'asc' ? 1 : -1;
+        const sign = order === 'asc' ? 1 : -1;
 
-        return propias
+        return own
           .sort(
             (a, b) =>
-              signo * (a.transaccion.fecha.getTime() - b.transaccion.fecha.getTime()) ||
-              signo * (a.posicion - b.posicion),
+              sign * (a.transaction.createdAt.getTime() - b.transaction.createdAt.getTime()) ||
+              sign * (a.position - b.position),
           )
-          .map(({ transaccion }) => transaccion);
+          .map(({ transaction }) => transaction);
       },
 
-      async registrarResolucion(
-        transaccionId: string,
-        estado: EstadoTransaccion,
-        resueltaEn: Date,
-      ): Promise<Transaccion> {
-        const transaccion = almacen.transacciones.get(transaccionId);
+      async recordResolution(
+        transactionId: string,
+        status: TransactionStatus,
+        resolvedAt: Date,
+      ): Promise<Transaction> {
+        const transaction = store.transactions.get(transactionId);
 
-        if (!transaccion) {
-          throw new FalloDeInfraestructura();
+        if (!transaction) {
+          throw new InfrastructureFailure();
         }
 
-        const resuelta: Transaccion = { ...transaccion, estado, resueltaEn };
-        almacen.transacciones.set(transaccionId, resuelta);
+        const resolved: Transaction = { ...transaction, status, resolvedAt };
+        store.transactions.set(transactionId, resolved);
 
-        return resuelta;
+        return resolved;
       },
     },
 
-    libroMayor: {
-      async registrar(asientos: NuevoAsiento[]): Promise<AsientoDeLibro[]> {
-        if (debeFallarAlRegistrarAsientos) {
-          throw new FalloDeInfraestructura();
+    ledger: {
+      async record(entries: NewLedgerEntry[]): Promise<LedgerEntry[]> {
+        if (shouldFailOnRecordEntries) {
+          throw new InfrastructureFailure();
         }
 
-        const creados = asientos.map((asiento) => ({
+        const created = entries.map((entry) => ({
           id: randomUUID(),
-          transaccionId: asiento.transaccionId,
-          usuarioId: asiento.usuarioId,
-          tipo: asiento.tipo,
-          monto: asiento.monto,
-          saldoResultante: asiento.saldoResultante,
-          saldoReservadoResultante: asiento.saldoReservadoResultante,
-          fecha: proximaFecha(),
+          transactionId: entry.transactionId,
+          userId: entry.userId,
+          type: entry.type,
+          amount: entry.amount,
+          balanceAfter: entry.balanceAfter,
+          reservedAfter: entry.reservedAfter,
+          createdAt: nextDate(),
         }));
 
-        almacen.asientos.push(...creados);
+        store.entries.push(...created);
 
-        return creados;
+        return created;
       },
     },
   };
 
   return {
-    async ejecutar<T>(trabajo: (repositorios: Repositorios) => Promise<T>): Promise<T> {
-      const respaldo = clonar(almacen);
+    async run<T>(work: (repositories: Repositories) => Promise<T>): Promise<T> {
+      const backup = clone(store);
 
       try {
-        return await trabajo(repositorios);
+        return await work(repositories);
       } catch (error) {
-        almacen = respaldo;
+        store = backup;
         throw error;
       }
     },
 
-    sembrarUsuario(nombre, email, balance, reserved = 0n) {
-      const usuario: Usuario = {
+    seedUser(name, email, balance, reserved = 0n) {
+      const user: User = {
         id: randomUUID(),
-        nombre,
+        name,
         email,
         balance,
         reserved,
-        creadoEn: proximaFecha(),
+        createdAt: nextDate(),
       };
 
-      almacen.usuarios.set(usuario.id, usuario);
+      store.users.set(user.id, user);
 
-      return usuario;
+      return user;
     },
 
-    usuario(usuarioId) {
-      const usuario = almacen.usuarios.get(usuarioId);
+    user(userId) {
+      const user = store.users.get(userId);
 
-      if (!usuario) {
-        throw new FalloDeInfraestructura();
+      if (!user) {
+        throw new InfrastructureFailure();
       }
 
-      return usuario;
+      return user;
     },
 
-    asientos() {
-      return [...almacen.asientos];
+    entries() {
+      return [...store.entries];
     },
 
-    fallarAlRegistrarAsientos(activo) {
-      debeFallarAlRegistrarAsientos = activo;
+    failOnRecordEntries(active) {
+      shouldFailOnRecordEntries = active;
     },
   };
 }

@@ -1,69 +1,69 @@
-import type { Cuenta } from '../domain/account.js';
+import type { Account } from '../domain/account.js';
 import type {
-  AsientoDeLibro,
-  TipoDeAsiento,
-  Transaccion,
-  TransaccionConMovimientos,
-  Usuario,
+  LedgerEntry,
+  LedgerEntryType,
+  Transaction,
+  TransactionWithEntries,
+  User,
 } from '../domain/entities.js';
-import type { EstadoTransaccion } from '../domain/transaction-rules.js';
+import type { TransactionStatus } from '../domain/transaction-rules.js';
 
-export type OrdenPorFecha = 'asc' | 'desc';
+export type DateOrder = 'asc' | 'desc';
 
-export interface NuevoUsuario {
-  nombre: string;
+export interface NewUser {
+  name: string;
   email: string;
-  saldoInicial: bigint;
+  initialBalance: bigint;
 }
 
-export interface NuevaTransaccion {
-  origenId: string;
-  destinoId: string;
-  monto: bigint;
-  estado: EstadoTransaccion;
-  fecha: Date;
-  resueltaEn: Date | null;
+export interface NewTransaction {
+  originId: string;
+  destinationId: string;
+  amount: bigint;
+  status: TransactionStatus;
+  createdAt: Date;
+  resolvedAt: Date | null;
 }
 
-export interface NuevoAsiento {
-  transaccionId: string;
-  usuarioId: string;
-  tipo: TipoDeAsiento;
-  monto: bigint;
-  saldoResultante: bigint;
-  saldoReservadoResultante: bigint;
+export interface NewLedgerEntry {
+  transactionId: string;
+  userId: string;
+  type: LedgerEntryType;
+  amount: bigint;
+  balanceAfter: bigint;
+  reservedAfter: bigint;
 }
 
-export interface RepositorioDeUsuarios {
-  crear(usuario: NuevoUsuario): Promise<Usuario>;
-  listar(): Promise<Usuario[]>;
-  buscarPorId(usuarioId: string): Promise<Usuario | null>;
-  obtenerParaActualizar(usuarioIds: string[]): Promise<Map<string, Usuario>>;
-  actualizarCuenta(usuarioId: string, cuenta: Cuenta): Promise<void>;
+export interface UserRepository {
+  create(user: NewUser): Promise<User>;
+  list(): Promise<User[]>;
+  findById(userId: string): Promise<User | null>;
+  getForUpdate(userIds: string[]): Promise<Map<string, User>>;
+  updateAccount(userId: string, account: Account): Promise<void>;
 }
 
-export interface RepositorioDeTransacciones {
-  crear(transaccion: NuevaTransaccion): Promise<Transaccion>;
-  obtenerParaActualizar(transaccionId: string): Promise<Transaccion | null>;
-  buscarConMovimientos(transaccionId: string): Promise<TransaccionConMovimientos | null>;
-  listarPorUsuario(usuarioId: string, orden: OrdenPorFecha): Promise<Transaccion[]>;
-  registrarResolucion(
-    transaccionId: string,
-    estado: EstadoTransaccion,
-    resueltaEn: Date,
-  ): Promise<Transaccion>;
+export interface TransactionRepository {
+  create(transaction: NewTransaction): Promise<Transaction>;
+  getForUpdate(transactionId: string): Promise<Transaction | null>;
+  findWithEntries(transactionId: string): Promise<TransactionWithEntries | null>;
+  listByUser(userId: string, order: DateOrder): Promise<Transaction[]>;
+  recordResolution(
+    transactionId: string,
+    status: TransactionStatus,
+    resolvedAt: Date,
+  ): Promise<Transaction>;
 }
 
-export interface RepositorioDeLibroMayor {
-  registrar(asientos: NuevoAsiento[]): Promise<AsientoDeLibro[]>;
+export interface LedgerRepository {
+  record(entries: NewLedgerEntry[]): Promise<LedgerEntry[]>;
 }
 
-export interface Repositorios {
-  readonly usuarios: RepositorioDeUsuarios;
-  readonly transacciones: RepositorioDeTransacciones;
-  readonly libroMayor: RepositorioDeLibroMayor;
+export interface Repositories {
+  readonly users: UserRepository;
+  readonly transactions: TransactionRepository;
+  readonly ledger: LedgerRepository;
 }
 
-export interface UnidadDeTrabajo {
-  ejecutar<T>(trabajo: (repositorios: Repositorios) => Promise<T>): Promise<T>;
+export interface UnitOfWork {
+  run<T>(work: (repositories: Repositories) => Promise<T>): Promise<T>;
 }

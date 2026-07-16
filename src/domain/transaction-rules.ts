@@ -1,23 +1,23 @@
-import { TransaccionNoPendiente } from './errors.js';
-import { pesosACentavos } from './money.js';
+import { TransactionNotPending } from './errors.js';
+import { pesosToCents } from './money.js';
 
-export type EstadoTransaccion = 'PENDIENTE' | 'CONFIRMADA' | 'RECHAZADA';
+export type TransactionStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED';
 
-export const UMBRAL_APROBACION_MANUAL_CENTAVOS = pesosACentavos('50000');
+export const MANUAL_APPROVAL_THRESHOLD_CENTS = pesosToCents('50000');
 
-export function requiereAprobacionManual(montoCentavos: bigint): boolean {
-  return montoCentavos > UMBRAL_APROBACION_MANUAL_CENTAVOS;
+export function requiresManualApproval(amountCents: bigint): boolean {
+  return amountCents > MANUAL_APPROVAL_THRESHOLD_CENTS;
 }
 
-export function estadoInicialSegunMonto(montoCentavos: bigint): EstadoTransaccion {
-  return requiereAprobacionManual(montoCentavos) ? 'PENDIENTE' : 'CONFIRMADA';
+export function initialStatusForAmount(amountCents: bigint): TransactionStatus {
+  return requiresManualApproval(amountCents) ? 'PENDING' : 'CONFIRMED';
 }
 
-export function exigirTransaccionPendiente(
+export function requirePendingTransaction(
   transactionId: string,
-  estadoActual: EstadoTransaccion,
+  currentStatus: TransactionStatus,
 ): void {
-  if (estadoActual !== 'PENDIENTE') {
-    throw new TransaccionNoPendiente(transactionId, estadoActual.toLowerCase());
+  if (currentStatus !== 'PENDING') {
+    throw new TransactionNotPending(transactionId, currentStatus.toLowerCase());
   }
 }

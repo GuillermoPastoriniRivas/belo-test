@@ -1,50 +1,50 @@
 import type { Express } from 'express';
 import request from 'supertest';
-import { crearApp } from '../../src/app.js';
-import { construirDependencias } from '../../src/composition-root.js';
-import { cerrarConexion as cerrarPrisma, prisma } from '../../src/infrastructure/prisma/client.js';
+import { createApp } from '../../src/app.js';
+import { buildDependencies } from '../../src/composition-root.js';
+import { closeConnection as closePrisma, prisma } from '../../src/infrastructure/prisma/client.js';
 
-export const app: Express = crearApp(construirDependencias());
+export const app: Express = createApp(buildDependencies());
 
-export async function limpiarBaseDeDatos(): Promise<void> {
+export async function cleanDatabase(): Promise<void> {
   await prisma.$executeRawUnsafe(
     'TRUNCATE TABLE ledger_entries, transactions, users RESTART IDENTITY CASCADE',
   );
 }
 
-export async function cerrarConexion(): Promise<void> {
-  await cerrarPrisma();
+export async function closeConnection(): Promise<void> {
+  await closePrisma();
 }
 
-export async function sumaDeSaldos(): Promise<bigint> {
-  const usuarios = await prisma.user.findMany({ select: { balance: true } });
+export async function totalBalance(): Promise<bigint> {
+  const users = await prisma.user.findMany({ select: { balance: true } });
 
-  return usuarios.reduce((total, usuario) => total + usuario.balance, 0n);
+  return users.reduce((total, user) => total + user.balance, 0n);
 }
 
-export async function crearUsuarioDePrueba(
-  nombre: string,
+export async function createTestUser(
+  name: string,
   email: string,
-  saldoInicial: string,
+  initialBalance: string,
 ): Promise<string> {
-  const respuesta = await request(app)
+  const response = await request(app)
     .post('/users')
-    .send({ nombre, email, saldoInicial })
+    .send({ name, email, initialBalance })
     .expect(201);
 
-  return respuesta.body.id as string;
+  return response.body.id as string;
 }
 
-export async function leerUsuario(userId: string) {
-  const respuesta = await request(app).get(`/users/${userId}`).expect(200);
+export async function readUser(userId: string) {
+  const response = await request(app).get(`/users/${userId}`).expect(200);
 
-  return respuesta.body as {
-    saldo: string;
-    saldoReservado: string;
-    saldoDisponible: string;
+  return response.body as {
+    balance: string;
+    reservedBalance: string;
+    availableBalance: string;
   };
 }
 
-export function crearTransaccion(origen: string, destino: string, monto: string) {
-  return request(app).post('/transactions').send({ origen, destino, monto });
+export function createTransaction(origin: string, destination: string, amount: string) {
+  return request(app).post('/transactions').send({ origin, destination, amount });
 }

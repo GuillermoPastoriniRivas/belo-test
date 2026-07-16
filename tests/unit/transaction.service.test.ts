@@ -1,211 +1,208 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  OrigenIgualADestino,
-  SaldoInsuficiente,
-  TransaccionNoEncontrada,
-  TransaccionNoPendiente,
-  UsuarioNoEncontrado,
+  InsufficientBalance,
+  OriginEqualsDestination,
+  TransactionNotFound,
+  TransactionNotPending,
+  UserNotFound,
 } from '../../src/domain/errors.js';
-import { pesosACentavos } from '../../src/domain/money.js';
+import { pesosToCents } from '../../src/domain/money.js';
 import {
-  crearServicioDeTransacciones,
-  type ServicioDeTransacciones,
+  createTransactionService,
+  type TransactionService,
 } from '../../src/services/transaction.service.js';
 import {
-  crearUnidadDeTrabajoEnMemoria,
-  FalloDeInfraestructura,
-  type UnidadDeTrabajoEnMemoria,
+  createInMemoryUnitOfWork,
+  InfrastructureFailure,
+  type InMemoryUnitOfWork,
 } from '../fakes/in-memory-unit-of-work.js';
 
-const UUID_INEXISTENTE = '11111111-1111-4111-8111-111111111111';
+const NONEXISTENT_UUID = '11111111-1111-4111-8111-111111111111';
 
-let unidadDeTrabajo: UnidadDeTrabajoEnMemoria;
-let servicio: ServicioDeTransacciones;
+let unitOfWork: InMemoryUnitOfWork;
+let service: TransactionService;
 let ana = '';
 let bruno = '';
 
 beforeEach(() => {
-  unidadDeTrabajo = crearUnidadDeTrabajoEnMemoria();
-  servicio = crearServicioDeTransacciones(unidadDeTrabajo);
-  ana = unidadDeTrabajo.sembrarUsuario('Ana', 'ana@test.app', pesosACentavos('100000')).id;
-  bruno = unidadDeTrabajo.sembrarUsuario('Bruno', 'bruno@test.app', 0n).id;
+  unitOfWork = createInMemoryUnitOfWork();
+  service = createTransactionService(unitOfWork);
+  ana = unitOfWork.seedUser('Ana', 'ana@test.app', pesosToCents('100000')).id;
+  bruno = unitOfWork.seedUser('Bruno', 'bruno@test.app', 0n).id;
 });
 
-describe('crear', () => {
-  it('confirma y mueve el dinero cuando el monto no supera el umbral', async () => {
-    const transaccion = await servicio.crear({
-      origenId: ana,
-      destinoId: bruno,
-      monto: pesosACentavos('50000'),
+describe('create', () => {
+  it('confirms and moves the money when the amount does not exceed the threshold', async () => {
+    const transaction = await service.create({
+      originId: ana,
+      destinationId: bruno,
+      amount: pesosToCents('50000'),
     });
 
-    expect(transaccion.estado).toBe('CONFIRMADA');
-    expect(transaccion.resueltaEn).not.toBeNull();
-    expect(unidadDeTrabajo.usuario(ana).balance).toBe(pesosACentavos('50000'));
-    expect(unidadDeTrabajo.usuario(bruno).balance).toBe(pesosACentavos('50000'));
+    expect(transaction.status).toBe('CONFIRMED');
+    expect(transaction.resolvedAt).not.toBeNull();
+    expect(unitOfWork.user(ana).balance).toBe(pesosToCents('50000'));
+    expect(unitOfWork.user(bruno).balance).toBe(pesosToCents('50000'));
   });
 
-  it('deja pendiente y reserva cuando el monto supera el umbral', async () => {
-    const transaccion = await servicio.crear({
-      origenId: ana,
-      destinoId: bruno,
-      monto: pesosACentavos('60000'),
+  it('leaves it pending and reserves when the amount exceeds the threshold', async () => {
+    const transaction = await service.create({
+      originId: ana,
+      destinationId: bruno,
+      amount: pesosToCents('60000'),
     });
 
-    expect(transaccion.estado).toBe('PENDIENTE');
-    expect(transaccion.resueltaEn).toBeNull();
-    expect(unidadDeTrabajo.usuario(ana).balance).toBe(pesosACentavos('100000'));
-    expect(unidadDeTrabajo.usuario(ana).reserved).toBe(pesosACentavos('60000'));
-    expect(unidadDeTrabajo.usuario(bruno).balance).toBe(0n);
+    expect(transaction.status).toBe('PENDING');
+    expect(transaction.resolvedAt).toBeNull();
+    expect(unitOfWork.user(ana).balance).toBe(pesosToCents('100000'));
+    expect(unitOfWork.user(ana).reserved).toBe(pesosToCents('60000'));
+    expect(unitOfWork.user(bruno).balance).toBe(0n);
   });
 
-  it('trata el saldo reservado como no disponible', async () => {
-    await servicio.crear({ origenId: ana, destinoId: bruno, monto: pesosACentavos('60000') });
+  it('treats the reserved balance as unavailable', async () => {
+    await service.create({ originId: ana, destinationId: bruno, amount: pesosToCents('60000') });
 
     await expect(
-      servicio.crear({ origenId: ana, destinoId: bruno, monto: pesosACentavos('50000') }),
-    ).rejects.toThrow(SaldoInsuficiente);
+      service.create({ originId: ana, destinationId: bruno, amount: pesosToCents('50000') }),
+    ).rejects.toThrow(InsufficientBalance);
   });
 
-  it('rechaza si el origen no tiene fondos', async () => {
+  it('rejects when the origin has no funds', async () => {
     await expect(
-      servicio.crear({ origenId: ana, destinoId: bruno, monto: pesosACentavos('100000.01') }),
-    ).rejects.toThrow(SaldoInsuficiente);
+      service.create({ originId: ana, destinationId: bruno, amount: pesosToCents('100000.01') }),
+    ).rejects.toThrow(InsufficientBalance);
   });
 
-  it('rechaza si el origen es igual al destino', async () => {
+  it('rejects when the origin equals the destination', async () => {
     await expect(
-      servicio.crear({ origenId: ana, destinoId: ana, monto: pesosACentavos('1') }),
-    ).rejects.toThrow(OrigenIgualADestino);
+      service.create({ originId: ana, destinationId: ana, amount: pesosToCents('1') }),
+    ).rejects.toThrow(OriginEqualsDestination);
   });
 
-  it('rechaza si el destino no existe', async () => {
+  it('rejects when the destination does not exist', async () => {
     await expect(
-      servicio.crear({ origenId: ana, destinoId: UUID_INEXISTENTE, monto: pesosACentavos('1') }),
-    ).rejects.toThrow(UsuarioNoEncontrado);
+      service.create({ originId: ana, destinationId: NONEXISTENT_UUID, amount: pesosToCents('1') }),
+    ).rejects.toThrow(UserNotFound);
   });
 
-  it('deja un asiento de reserva en el libro mayor', async () => {
-    await servicio.crear({ origenId: ana, destinoId: bruno, monto: pesosACentavos('60000') });
+  it('leaves a reserve entry in the ledger', async () => {
+    await service.create({ originId: ana, destinationId: bruno, amount: pesosToCents('60000') });
 
-    expect(unidadDeTrabajo.asientos()).toHaveLength(1);
-    expect(unidadDeTrabajo.asientos()[0]).toMatchObject({ tipo: 'RESERVA', usuarioId: ana });
-  });
-});
-
-describe('aprobar', () => {
-  it('mueve los fondos y libera la reserva', async () => {
-    const creada = await servicio.crear({
-      origenId: ana,
-      destinoId: bruno,
-      monto: pesosACentavos('60000'),
-    });
-
-    const aprobada = await servicio.aprobar(creada.id);
-
-    expect(aprobada.estado).toBe('CONFIRMADA');
-    expect(unidadDeTrabajo.usuario(ana).balance).toBe(pesosACentavos('40000'));
-    expect(unidadDeTrabajo.usuario(ana).reserved).toBe(0n);
-    expect(unidadDeTrabajo.usuario(bruno).balance).toBe(pesosACentavos('60000'));
-  });
-
-  it('no permite aprobar dos veces', async () => {
-    const creada = await servicio.crear({
-      origenId: ana,
-      destinoId: bruno,
-      monto: pesosACentavos('60000'),
-    });
-
-    await servicio.aprobar(creada.id);
-
-    await expect(servicio.aprobar(creada.id)).rejects.toThrow(TransaccionNoPendiente);
-  });
-
-  it('no permite aprobar una transacción confirmada automáticamente', async () => {
-    const creada = await servicio.crear({
-      origenId: ana,
-      destinoId: bruno,
-      monto: pesosACentavos('1000'),
-    });
-
-    await expect(servicio.aprobar(creada.id)).rejects.toThrow(TransaccionNoPendiente);
-  });
-
-  it('falla si la transacción no existe', async () => {
-    await expect(servicio.aprobar(UUID_INEXISTENTE)).rejects.toThrow(TransaccionNoEncontrada);
+    expect(unitOfWork.entries()).toHaveLength(1);
+    expect(unitOfWork.entries()[0]).toMatchObject({ type: 'RESERVE', userId: ana });
   });
 });
 
-describe('rechazar', () => {
-  it('libera la reserva sin mover dinero', async () => {
-    const creada = await servicio.crear({
-      origenId: ana,
-      destinoId: bruno,
-      monto: pesosACentavos('60000'),
+describe('approve', () => {
+  it('moves the funds and releases the reserve', async () => {
+    const created = await service.create({
+      originId: ana,
+      destinationId: bruno,
+      amount: pesosToCents('60000'),
     });
 
-    const rechazada = await servicio.rechazar(creada.id);
+    const approved = await service.approve(created.id);
 
-    expect(rechazada.estado).toBe('RECHAZADA');
-    expect(unidadDeTrabajo.usuario(ana).balance).toBe(pesosACentavos('100000'));
-    expect(unidadDeTrabajo.usuario(ana).reserved).toBe(0n);
-    expect(unidadDeTrabajo.usuario(bruno).balance).toBe(0n);
+    expect(approved.status).toBe('CONFIRMED');
+    expect(unitOfWork.user(ana).balance).toBe(pesosToCents('40000'));
+    expect(unitOfWork.user(ana).reserved).toBe(0n);
+    expect(unitOfWork.user(bruno).balance).toBe(pesosToCents('60000'));
   });
 
-  it('devuelve el saldo al disponible', async () => {
-    const creada = await servicio.crear({
-      origenId: ana,
-      destinoId: bruno,
-      monto: pesosACentavos('60000'),
+  it('does not allow approving twice', async () => {
+    const created = await service.create({
+      originId: ana,
+      destinationId: bruno,
+      amount: pesosToCents('60000'),
     });
 
-    await servicio.rechazar(creada.id);
+    await service.approve(created.id);
 
-    const segunda = await servicio.crear({
-      origenId: ana,
-      destinoId: bruno,
-      monto: pesosACentavos('50000'),
+    await expect(service.approve(created.id)).rejects.toThrow(TransactionNotPending);
+  });
+
+  it('does not allow approving an automatically confirmed transaction', async () => {
+    const created = await service.create({
+      originId: ana,
+      destinationId: bruno,
+      amount: pesosToCents('1000'),
     });
 
-    expect(segunda.estado).toBe('CONFIRMADA');
+    await expect(service.approve(created.id)).rejects.toThrow(TransactionNotPending);
+  });
+
+  it('fails when the transaction does not exist', async () => {
+    await expect(service.approve(NONEXISTENT_UUID)).rejects.toThrow(TransactionNotFound);
   });
 });
 
-describe('atomicidad delegada en la unidad de trabajo', () => {
-  it('no deja estado parcial si falla al escribir el libro mayor', async () => {
-    unidadDeTrabajo.fallarAlRegistrarAsientos(true);
+describe('reject', () => {
+  it('releases the reserve without moving money', async () => {
+    const created = await service.create({
+      originId: ana,
+      destinationId: bruno,
+      amount: pesosToCents('60000'),
+    });
+
+    const rejected = await service.reject(created.id);
+
+    expect(rejected.status).toBe('REJECTED');
+    expect(unitOfWork.user(ana).balance).toBe(pesosToCents('100000'));
+    expect(unitOfWork.user(ana).reserved).toBe(0n);
+    expect(unitOfWork.user(bruno).balance).toBe(0n);
+  });
+
+  it('returns the balance to the available funds', async () => {
+    const created = await service.create({
+      originId: ana,
+      destinationId: bruno,
+      amount: pesosToCents('60000'),
+    });
+
+    await service.reject(created.id);
+
+    const second = await service.create({
+      originId: ana,
+      destinationId: bruno,
+      amount: pesosToCents('50000'),
+    });
+
+    expect(second.status).toBe('CONFIRMED');
+  });
+});
+
+describe('atomicity delegated to the unit of work', () => {
+  it('leaves no partial state when writing the ledger fails', async () => {
+    unitOfWork.failOnRecordEntries(true);
 
     await expect(
-      servicio.crear({ origenId: ana, destinoId: bruno, monto: pesosACentavos('30000') }),
-    ).rejects.toThrow(FalloDeInfraestructura);
+      service.create({ originId: ana, destinationId: bruno, amount: pesosToCents('30000') }),
+    ).rejects.toThrow(InfrastructureFailure);
 
-    expect(unidadDeTrabajo.usuario(ana).balance).toBe(pesosACentavos('100000'));
-    expect(unidadDeTrabajo.usuario(bruno).balance).toBe(0n);
-    expect(unidadDeTrabajo.asientos()).toHaveLength(0);
+    expect(unitOfWork.user(ana).balance).toBe(pesosToCents('100000'));
+    expect(unitOfWork.user(bruno).balance).toBe(0n);
+    expect(unitOfWork.entries()).toHaveLength(0);
   });
 });
 
-describe('listarPorUsuario', () => {
-  it('incluye transacciones donde el usuario es origen o destino', async () => {
-    const carla = unidadDeTrabajo.sembrarUsuario('Carla', 'carla@test.app', pesosACentavos('5000'))
-      .id;
+describe('listByUser', () => {
+  it('includes transactions where the user is the origin or the destination', async () => {
+    const carla = unitOfWork.seedUser('Carla', 'carla@test.app', pesosToCents('5000')).id;
 
-    await servicio.crear({ origenId: ana, destinoId: bruno, monto: pesosACentavos('1000') });
-    await servicio.crear({ origenId: carla, destinoId: ana, monto: pesosACentavos('2000') });
-    await servicio.crear({ origenId: carla, destinoId: bruno, monto: pesosACentavos('3000') });
+    await service.create({ originId: ana, destinationId: bruno, amount: pesosToCents('1000') });
+    await service.create({ originId: carla, destinationId: ana, amount: pesosToCents('2000') });
+    await service.create({ originId: carla, destinationId: bruno, amount: pesosToCents('3000') });
 
-    const transacciones = await servicio.listarPorUsuario(ana, 'desc');
+    const transactions = await service.listByUser(ana, 'desc');
 
-    expect(transacciones).toHaveLength(2);
-    expect(transacciones.map((t) => t.monto)).toEqual([
-      pesosACentavos('2000'),
-      pesosACentavos('1000'),
+    expect(transactions).toHaveLength(2);
+    expect(transactions.map((t) => t.amount)).toEqual([
+      pesosToCents('2000'),
+      pesosToCents('1000'),
     ]);
   });
 
-  it('falla si el usuario no existe', async () => {
-    await expect(servicio.listarPorUsuario(UUID_INEXISTENTE, 'desc')).rejects.toThrow(
-      UsuarioNoEncontrado,
-    );
+  it('fails when the user does not exist', async () => {
+    await expect(service.listByUser(NONEXISTENT_UUID, 'desc')).rejects.toThrow(UserNotFound);
   });
 });

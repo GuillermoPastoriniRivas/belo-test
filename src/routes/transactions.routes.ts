@@ -1,60 +1,64 @@
 import { Router } from 'express';
 import {
-  consultaDeTransacciones,
-  cuerpoNuevaTransaccion,
-  parametroId,
+  idParam,
+  newTransactionBody,
+  transactionsQuery,
 } from '../http/schemas.js';
 import {
-  serializarTransaccion,
-  serializarTransaccionConMovimientos,
+  serializeTransaction,
+  serializeTransactionWithEntries,
 } from '../http/serializers.js';
-import type { ServicioDeTransacciones } from '../services/transaction.service.js';
+import type { TransactionService } from '../services/transaction.service.js';
 
-export function crearRouterDeTransacciones(servicio: ServicioDeTransacciones): Router {
+export function createTransactionsRouter(service: TransactionService): Router {
   const router = Router();
 
   router.post('/', async (req, res) => {
-    const { origen, destino, monto } = cuerpoNuevaTransaccion.parse(req.body);
+    const { origin, destination, amount } = newTransactionBody.parse(req.body);
 
-    const transaccion = await servicio.crear({ origenId: origen, destinoId: destino, monto });
+    const transaction = await service.create({
+      originId: origin,
+      destinationId: destination,
+      amount,
+    });
 
-    res.status(201).json(serializarTransaccion(transaccion));
+    res.status(201).json(serializeTransaction(transaction));
   });
 
   router.get('/', async (req, res) => {
-    const { userId, orden } = consultaDeTransacciones.parse(req.query);
+    const { userId, order } = transactionsQuery.parse(req.query);
 
-    const transacciones = await servicio.listarPorUsuario(userId, orden);
+    const transactions = await service.listByUser(userId, order);
 
     res.json({
       userId,
-      total: transacciones.length,
-      transacciones: transacciones.map(serializarTransaccion),
+      total: transactions.length,
+      transactions: transactions.map(serializeTransaction),
     });
   });
 
   router.get('/:id', async (req, res) => {
-    const { id } = parametroId.parse(req.params);
+    const { id } = idParam.parse(req.params);
 
-    const transaccion = await servicio.obtenerConMovimientos(id);
+    const transaction = await service.getWithEntries(id);
 
-    res.json(serializarTransaccionConMovimientos(transaccion));
+    res.json(serializeTransactionWithEntries(transaction));
   });
 
   router.patch('/:id/approve', async (req, res) => {
-    const { id } = parametroId.parse(req.params);
+    const { id } = idParam.parse(req.params);
 
-    const transaccion = await servicio.aprobar(id);
+    const transaction = await service.approve(id);
 
-    res.json(serializarTransaccion(transaccion));
+    res.json(serializeTransaction(transaction));
   });
 
   router.patch('/:id/reject', async (req, res) => {
-    const { id } = parametroId.parse(req.params);
+    const { id } = idParam.parse(req.params);
 
-    const transaccion = await servicio.rechazar(id);
+    const transaction = await service.reject(id);
 
-    res.json(serializarTransaccion(transaccion));
+    res.json(serializeTransaction(transaction));
   });
 
   return router;
